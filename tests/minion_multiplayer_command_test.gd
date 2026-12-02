@@ -547,8 +547,9 @@ func _test_immune_cells_can_engage_minions() -> void:
 	neutrophil.set("target", neutrophil.call("find_nearest_target"))
 	_expect(
 		neutrophil.get("target") == minion
-			and (int(minion.get("collision_layer")) & 1) != 0
-			and (int(minion.get("collision_mask")) & 1) != 0,
+			and (int(minion.get("collision_layer")) & 2) != 0
+			and (int(minion.get("collision_mask")) & 1) != 0
+			and (int(neutrophil.get("collision_mask")) & 2) != 0,
 		"Neutrophil could not select or physically collide with a defending minion."
 	)
 	await _advance_physics(30)

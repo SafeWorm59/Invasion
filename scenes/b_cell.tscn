@@ -7,7 +7,7 @@ radius = 28.0
 
 [node name="BCell" type="CharacterBody2D" groups=["immune_cells", "b_cells"]]
 collision_layer = 1
-collision_mask = 1
+collision_mask = 3
 script = ExtResource("1_b_cell")
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="."]

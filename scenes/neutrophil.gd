@@ -71,6 +71,7 @@ var attack_active: bool = false
 var attack_timer: float = 0.0
 var cooldown_timer: float = 0.0
 var attack_direction: Vector2 = Vector2.RIGHT
+var _attack_target: Node2D = null
 
 var death_timer: float = 0.0
 
@@ -146,6 +147,7 @@ func _physics_process(delta: float) -> void:
 		if restrained:
 			attack_active = false
 			attack_timer = 0.0
+			_attack_target = null
 			velocity = Vector2.ZERO
 			move_and_slide()
 			queue_redraw()
@@ -449,6 +451,7 @@ func start_attack(cooldown: float = -1.0) -> void:
 		target.global_position
 	)
 
+	_attack_target = target
 	attack_active = true
 	attack_timer = 0.0
 
@@ -461,10 +464,10 @@ func start_attack(cooldown: float = -1.0) -> void:
 
 func perform_attack() -> void:
 	update_restraint()
-	if not is_instance_valid(target):
+	var attacked_target := _attack_target
+	_attack_target = null
+	if not is_instance_valid(attacked_target):
 		return
-
-	var attacked_target: Node2D = target
 
 	var distance: float = global_position.distance_to(
 		attacked_target.global_position

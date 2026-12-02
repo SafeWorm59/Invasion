@@ -82,7 +82,7 @@ func _on_scene_changed() -> void:
 	if not is_instance_valid(_player) or _player.stream == null:
 		return
 	var current_scene := get_tree().current_scene
-	if _is_gameplay_scene(current_scene):
+	if _is_gameplay_scene(current_scene) or _is_menu_scene(current_scene):
 		if not _gameplay_active:
 			_player.play()
 			_gameplay_active = true
@@ -92,6 +92,16 @@ func _on_scene_changed() -> void:
 	if _gameplay_active:
 		_player.stop()
 		_gameplay_active = false
+
+
+func _is_menu_scene(scene: Node) -> bool:
+	if not is_instance_valid(scene):
+		return false
+	return String(scene.scene_file_path) in [
+		"res://scenes/main_menu.tscn",
+		"res://scenes/level_selection.tscn",
+		"res://scenes/multiplayer_menu.tscn",
+	]
 
 
 func _is_gameplay_scene(scene: Node) -> bool:

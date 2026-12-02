@@ -7,7 +7,7 @@ radius = 26.0
 
 [node name="NKTCell" type="CharacterBody2D" groups=["nkt_cells"]]
 collision_layer = 1
-collision_mask = 1
+collision_mask = 3
 script = ExtResource("1_nkt")
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="."]

@@ -6,6 +6,8 @@
 radius = 24.0
 
 [node name="Neutrophil" type="CharacterBody2D" unique_id=2056121343]
+collision_layer = 1
+collision_mask = 3
 script = ExtResource("1_6e0pq")
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=941989099]

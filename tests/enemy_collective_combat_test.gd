@@ -1,5 +1,14 @@
 extends SceneTree
 
+class CombatTarget extends Node2D:
+	var health: int = 100
+	var defeated: bool = false
+
+	func take_damage(amount: int) -> void:
+		health = maxi(health - amount, 0)
+		defeated = health == 0
+
+
 var _failures: PackedStringArray = PackedStringArray()
 var _test_scene: Node2D
 var _minion_scene: PackedScene
@@ -37,6 +46,7 @@ func _run() -> void:
 	for test_case in cases:
 		await _test_enemy_threshold(test_case)
 	await _test_macrophage_capture_formation()
+	_test_attack_target_lock()
 
 	for failure in _failures:
 		push_error(failure)
@@ -192,6 +202,49 @@ func _test_macrophage_capture_formation() -> void:
 	for minion in minions:
 		minion.queue_free()
 	enemy.queue_free()
+	await process_frame
+
+
+func _test_attack_target_lock() -> void:
+	var attack_test_scene := Node2D.new()
+	attack_test_scene.name = "AttackTargetLockTest"
+	get_root().add_child(attack_test_scene)
+	for enemy_path in [
+		"res://scenes/neutrophil.tscn",
+		"res://scenes/macrophage.tscn",
+	]:
+		var enemy_scene := load(enemy_path) as PackedScene
+		var enemy := enemy_scene.instantiate() as Node2D
+		enemy.set_physics_process(false)
+		attack_test_scene.add_child(enemy)
+
+		var player := CombatTarget.new()
+		player.add_to_group("player")
+		player.add_to_group("virus_players")
+		attack_test_scene.add_child(player)
+		enemy.set("player", player)
+		enemy.set("target", player)
+		enemy.call("start_attack")
+
+		var minion := _minion_scene.instantiate() as Node2D
+		minion.set_physics_process(false)
+		attack_test_scene.add_child(minion)
+		enemy.set("target", minion)
+		var player_health_before := int(player.get("health"))
+		var minion_health_before := int(minion.get("health"))
+		enemy.call("perform_attack")
+		_expect(
+			int(player.get("health")) < player_health_before
+				and int(minion.get("health")) == minion_health_before
+				and minion.get("being_engulfed") != true,
+			"%s attack windup retargeted from the Virus to a newly closer minion."
+				% enemy.name
+		)
+		enemy.queue_free()
+		player.queue_free()
+		minion.queue_free()
+		await process_frame
+	attack_test_scene.queue_free()
 	await process_frame
 
 

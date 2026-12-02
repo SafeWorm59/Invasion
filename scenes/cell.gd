@@ -409,7 +409,7 @@ func spawn_minions() -> void:
 		if MultiplayerSession.is_session_active:
 			minion.set("network_entity_id", minion.get_instance_id())
 
-		var angle := randf_range(0.0, TAU)
+		var angle := TAU * float(i) / float(maxi(minion_count, 1))
 		var spawn_offset := Vector2(
 			cos(angle),
 			sin(angle)

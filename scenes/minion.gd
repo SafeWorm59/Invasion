@@ -16,6 +16,9 @@ const DEFEND_SLOT_SCAN_INTERVAL: float = 0.25
 const NAVIGATION_TARGET_REFRESH_INTERVAL: float = 0.25
 const NAVIGATION_STUCK_THRESHOLD: float = 0.4
 const NAVIGATION_AVOIDANCE_DURATION: float = 0.3
+const SEPARATION_SCAN_INTERVAL: float = 0.20
+const SEPARATION_DISTANCE: float = 24.0
+const SEPARATION_STRENGTH: float = 28.0
 const NAVIGATION_SEARCH_DIRECTIONS: Array[Vector2] = [
 	Vector2.RIGHT,
 	Vector2.DOWN,
@@ -76,6 +79,8 @@ var _navigation_stuck_timer: float = 0.0
 var _navigation_avoidance_timer: float = 0.0
 var _navigation_avoidance_direction: Vector2 = Vector2.ZERO
 var _navigation_avoidance_side: float = 1.0
+var _separation_scan_timer: float = 0.0
+var _separation_steering: Vector2 = Vector2.ZERO
 
 var dying: bool = false
 var being_engulfed: bool = false
@@ -105,10 +110,7 @@ func _ready() -> void:
 	health = max_health
 	player = _resolve_owner_player()
 
-	formation_offset = Vector2(
-		randf_range(-45.0, 45.0),
-		randf_range(-45.0, 45.0)
-	)
+	_assign_distinct_formation_offset()
 
 	if (
 		MultiplayerSession.is_session_active
@@ -119,7 +121,7 @@ func _ready() -> void:
 		collision_layer = 0
 		collision_mask = 0
 	else:
-		collision_layer = 1
+		collision_layer = 2
 		collision_mask = 1
 	queue_redraw()
 
@@ -130,6 +132,24 @@ func _resolve_owner_player() -> Node2D:
 			return null
 		return MultiplayerSession.get_player_for_peer(owner_peer_id)
 	return MultiplayerSession.get_nearest_virus_player(global_position)
+
+
+func _assign_distinct_formation_offset() -> void:
+	var owned_minions: Array[Node2D] = []
+	for node in get_tree().get_nodes_in_group("minions"):
+		if not is_instance_valid(node) or node == self:
+			continue
+		if source_cell != null and node.get("source_cell") == source_cell:
+			owned_minions.append(node)
+		elif owner_peer_id >= 0 and int(node.get("owner_peer_id")) == owner_peer_id:
+			owned_minions.append(node)
+
+	var index := owned_minions.size()
+	var radius := 38.0
+	if index > 0:
+		radius = 38.0 + float((index - 1) / 8) * 22.0
+	var angle := TAU * float(index) / 10.0
+	formation_offset = Vector2(cos(angle), sin(angle)) * radius
 
 
 func set_command(
@@ -442,9 +462,39 @@ func _physics_process(delta: float) -> void:
 		CommandMode.DEFEND:
 			defend_position_behavior(delta)
 
+	_separation_scan_timer -= delta
+	if _separation_scan_timer <= 0.0:
+		_update_lightweight_separation()
+		_separation_scan_timer = SEPARATION_SCAN_INTERVAL
+	velocity += _separation_steering
+
 	var movement_start := global_position
 	move_and_slide()
 	_update_navigation_recovery(delta, movement_start)
+
+
+func _update_lightweight_separation() -> void:
+	var separation := Vector2.ZERO
+	var checked := 0
+	for node in get_tree().get_nodes_in_group("minions"):
+		if checked >= 24:
+			break
+		if not is_instance_valid(node) or node == self or node.get("dying") == true:
+			continue
+		if owner_peer_id >= 0 and int(node.get("owner_peer_id")) != owner_peer_id:
+			continue
+		var offset: Vector2 = global_position - node.global_position
+		var distance := offset.length()
+		if distance <= 0.001:
+			var stable_angle := float(get_instance_id() % 360) * TAU / 360.0
+			separation += Vector2.RIGHT.rotated(stable_angle)
+		elif distance < SEPARATION_DISTANCE:
+			separation += offset.normalized() * (
+				SEPARATION_STRENGTH * (SEPARATION_DISTANCE - distance)
+					/ SEPARATION_DISTANCE
+			)
+		checked += 1
+	_separation_steering = separation.limit_length(SEPARATION_STRENGTH)
 
 
 func _return_from_capture_target() -> void:

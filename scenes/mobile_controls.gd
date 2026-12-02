@@ -325,7 +325,7 @@ func _draw() -> void:
 				var action_label := (
 					"ALERT"
 					if _player_role == "dendritic"
-					else _interaction_label
+					else (_interaction_label if not _interaction_label.is_empty() else "INFECT")
 				)
 				_draw_centered_text(center, action_label, 15, color.a)
 				if _player_role == "dendritic":

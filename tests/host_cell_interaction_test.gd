@@ -40,6 +40,15 @@ func _run() -> void:
 	await process_frame
 
 	var first_cell := _create_cell(cell_scene, Vector2.ZERO)
+	first_cell.set("player_nearby", false)
+	first_cell.set("nearby_player", null)
+	for _settle_frame in range(10):
+		await physics_frame
+	_expect(
+		bool(first_cell.get("player_nearby"))
+			and first_cell.get("nearby_player") == _player,
+		"Host-cell interaction area did not detect the Virus physics body."
+	)
 	_expect(
 		String(_hud.call("_get_interaction_label", _player)) == "INFECT",
 		"Mobile interaction did not show INFECT near an available host cell."
@@ -181,6 +190,43 @@ func _test_interaction_gates() -> void:
 		"Host-cell interaction was accepted after match completion."
 	)
 	_session.set("_match_result", "")
+	_session.set("_match_started", true)
+	_session.set("_match_ready", true)
+	var multiplayer_exit_cell := _create_cell(cell_scene, Vector2(1200.0, 0.0))
+	_player.global_position = multiplayer_exit_cell.global_position
+	_expect(
+		bool(multiplayer_exit_cell.call("try_enter", _player)),
+		"Host Virus could not enter its multiplayer host cell."
+	)
+	_player.set("inside_cell", true)
+	_player.set("host_cell", multiplayer_exit_cell)
+	_player.call("start_cell_transition", "enter", _player.global_position, multiplayer_exit_cell.global_position)
+	_player.call("finish_cell_transition")
+	_expect(
+		bool(_player.get("inside_cell"))
+			and not bool(_player.visible)
+			and bool(multiplayer_exit_cell.get("replication_started")),
+		"Host Virus did not enter and begin replication in multiplayer."
+	)
+	var multiplayer_remaining := float(multiplayer_exit_cell.get("replication_remaining"))
+	_player.call("perform_context_interaction")
+	_expect(
+		bool(_player.get("is_transitioning"))
+			and String(_player.get("transition_type")) == "exit"
+			and bool(multiplayer_exit_cell.get("replication_started"))
+			and is_equal_approx(
+				float(multiplayer_exit_cell.get("replication_remaining")),
+				multiplayer_remaining
+			),
+		"Multiplayer manual exit did not preserve replication."
+	)
+	_player.call("finish_cell_transition")
+	_expect(
+		not bool(_player.get("inside_cell"))
+			and bool(_player.visible)
+			and bool(multiplayer_exit_cell.get("replication_started")),
+		"Multiplayer manual exit did not restore Virus controls and visibility."
+	)
 	_session.set("is_session_active", false)
 	_player.set_meta("network_peer_id", -1)
 

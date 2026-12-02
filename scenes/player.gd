@@ -228,7 +228,7 @@ func perform_context_interaction() -> void:
 	if get_tree().paused:
 		return
 	if MultiplayerSession.is_session_active and not MultiplayerSession.is_host:
-		if is_dead or inside_cell or is_transitioning:
+		if is_dead or is_transitioning:
 			return
 		MultiplayerSession.request_player_interaction(multiplayer.get_unique_id())
 		return
@@ -245,8 +245,6 @@ func perform_context_interaction() -> void:
 		return
 
 	if inside_cell:
-		if MultiplayerSession.is_session_active:
-			return
 		if is_instance_valid(host_cell):
 			var exit_position: Vector2 = get_cell_exit_position(host_cell)
 			start_cell_transition("exit", global_position, exit_position)
@@ -742,6 +740,8 @@ func apply_network_cell_state(state: Dictionary) -> void:
 
 	inside_cell = bool(state.get("inside_cell", false))
 	is_transitioning = bool(state.get("is_transitioning", false))
+	transition_type = String(state.get("transition_type", ""))
+	visible = bool(state.get("visible", true))
 
 	scale = state.get("scale", Vector2.ONE)
 	modulate.a = float(state.get("alpha", 1.0))

@@ -709,6 +709,8 @@ func _process(delta: float) -> void:
 						"is_transitioning": network_player.get("is_transitioning"),
 						"scale": network_player.scale,
 						"alpha": network_player.modulate.a,
+						"transition_type": network_player.get("transition_type"),
+						"visible": network_player.visible,
 					}
 				var player_packet_size := var_to_bytes([
 					int(peer_id),

@@ -743,8 +743,6 @@ func update_context_action(delta: float) -> void:
 
 func _get_interaction_label(player: Node2D) -> String:
 	var inside_cell: bool = player.get("inside_cell") == true
-	if MultiplayerSession.is_session_active and inside_cell:
-		return "REPLICATING"
 	if player.get("is_transitioning") == true:
 		return ""
 	if inside_cell:
