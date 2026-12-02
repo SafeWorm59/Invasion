@@ -4,7 +4,6 @@ extends CanvasLayer
 const Minimap := preload("res://scenes/minimap.gd")
 const MobileControls := preload("res://scenes/mobile_controls.gd")
 const UISafeArea := preload("res://scripts/ui_safe_area.gd")
-const EXIT_CONFIRMATION_TEXT: String = "Exit the current game and return to the main menu?"
 const FOLLOW_ICON: Texture2D = preload("res://assets/ui/follow.svg")
 const CAPTURE_ICON: Texture2D = preload("res://assets/ui/capture.svg")
 const DEFEND_ICON: Texture2D = preload("res://assets/ui/defend.svg")
@@ -18,11 +17,10 @@ const DIAGNOSTICS_UPDATE_INTERVAL: float = 0.5
 @onready var follow_button: Button = $CommandButtons/VBoxContainer/FollowButton
 @onready var capture_button: Button = $CommandButtons/VBoxContainer/CaptureButton
 @onready var defend_button: Button = $CommandButtons/VBoxContainer/DefendButton
-@onready var health_label: Label = $HealthPanel/HealthLayout/HealthLabel
+@onready var health_label: Label = $HealthPanel/HealthLayout/HealthHeader/HealthLabel
 @onready var health_bar: ProgressBar = $HealthPanel/HealthLayout/HealthBar
 @onready var health_panel: PanelContainer = $HealthPanel
-@onready var exit_button: Button = $ExitButton
-@onready var pause_button: Button = $PauseButton
+@onready var pause_button: Button = $HealthPanel/HealthLayout/HealthHeader/PauseButton
 
 var objective_panel: PanelContainer
 var objective_label: Label
@@ -41,17 +39,26 @@ var objective_name: String = "HOST CELLS"
 
 var notification_box: VBoxContainer
 var _notification_cooldowns: Dictionary = {}
-var _exit_dialog: ConfirmationDialog
 var _pause_overlay: Control
 var _paused_by_hud: bool = false
+var _tree_was_paused_before_menu: bool = false
 var _last_pause_input_msec: int = -1000
 var _mobile_controls: MobileControls
 var _minimap: Minimap
+var _exit_direction_overlay: Control
+var _exit_direction_arrow: Polygon2D
+var _exit_direction_label: Label
 var _active_command: String = "follow"
 var _context_scan_timer: float = 0.0
+var _exit_direction_update_timer: float = 0.0
 var _performance_panel: PanelContainer
 var _performance_label: Label
 var _diagnostics_update_timer: float = 0.0
+var _teammate_panel: PanelContainer
+var _teammate_rows: VBoxContainer
+var _low_health_vignette: Node
+var _readiness_overlay: Control
+var _local_multiplayer_role: String = "virus"
 
 
 func _ready() -> void:
@@ -61,25 +68,29 @@ func _ready() -> void:
 	follow_button.pressed.connect(_on_follow_button_pressed)
 	capture_button.pressed.connect(_on_capture_button_pressed)
 	defend_button.pressed.connect(_on_defend_button_pressed)
-	exit_button.pressed.connect(_on_exit_button_pressed)
 	pause_button.pressed.connect(_on_pause_button_pressed)
 	_setup_command_button(follow_button, FOLLOW_ICON, "FOLLOW")
 	_setup_command_button(capture_button, CAPTURE_ICON, "CAPTURE")
 	_setup_command_button(defend_button, DEFEND_ICON, "DEFEND")
 	_refresh_command_button_styles()
-	UIThemeHelper.style_button(exit_button, false)
-	exit_button.add_theme_font_size_override("font_size", 14)
-	UIThemeHelper.style_button(pause_button, false)
-	pause_button.add_theme_font_size_override("font_size", 14)
+	_style_pause_button()
 
 	update_player_health(100, 100)
 	create_objective_display()
 	create_notification_display()
+	_create_teammate_health_panel()
+	var vignette_script := preload("res://scenes/low_health_vignette.gd") as GDScript
+	_low_health_vignette = vignette_script.new() as Node
+	add_child(_low_health_vignette)
+	MultiplayerSession.status_changed.connect(_on_multiplayer_status_changed)
+	MultiplayerSession.match_finished.connect(_show_multiplayer_match_result)
 
 	# Reusable level minimap, pinned to the top-right corner.
 	_minimap = Minimap.new()
 	_minimap.name = "Minimap"
 	add_child(_minimap)
+
+	_create_exit_direction_indicator()
 
 	_mobile_controls = MobileControls.new()
 	_mobile_controls.name = "MobileControls"
@@ -96,11 +107,35 @@ func _ready() -> void:
 	_create_performance_diagnostics()
 	get_viewport().size_changed.connect(_fit_to_safe_area)
 	_fit_to_safe_area()
+	call_deferred("_configure_multiplayer_role")
 	call_deferred("_start_level_tutorial")
 
 
 func _start_level_tutorial() -> void:
 	TutorialManager.start_for_current_level(self)
+
+
+func _configure_multiplayer_role() -> void:
+	if not MultiplayerSession.is_session_active:
+		return
+	_local_multiplayer_role = MultiplayerSession.get_local_player_role()
+	var is_dendritic := _local_multiplayer_role == "dendritic"
+	$CommandButtons.visible = not is_dendritic and not _mobile_controls.visible
+	if is_instance_valid(_mobile_controls):
+		_mobile_controls.set_role(_local_multiplayer_role)
+	if is_instance_valid(context_action_button):
+		context_action_button.visible = is_dendritic or not _mobile_controls.visible
+	_refresh_context_action_button()
+	update_player_health(
+		int(MultiplayerSession.get_player_health(multiplayer.get_unique_id()).get("health", 100)),
+		int(MultiplayerSession.get_player_health(multiplayer.get_unique_id()).get("max_health", 100))
+	)
+	if is_dendritic:
+		objective_label.text = "DEFENSIVE OBJECTIVE"
+		objective_status.text = "Stop viruses completing replication and emerging."
+	else:
+		objective_label.text = "VIRUS OBJECTIVE"
+		objective_status.text = "Complete replication and emerge from all 10 host cells."
 
 
 func set_tutorial_input_suspended(suspended: bool) -> void:
@@ -109,6 +144,8 @@ func set_tutorial_input_suspended(suspended: bool) -> void:
 
 
 func get_tutorial_control_rect(control_name: String) -> Rect2:
+	if control_name == "pause" and is_instance_valid(pause_button):
+		return pause_button.get_global_rect()
 	if is_instance_valid(_mobile_controls) and _mobile_controls.visible:
 		return _mobile_controls.get_control_rect(control_name)
 	if control_name == "infect" and is_instance_valid(context_action_button):
@@ -116,30 +153,34 @@ func get_tutorial_control_rect(control_name: String) -> Rect2:
 	return Rect2()
 
 
+func _get_controlled_player() -> Node2D:
+	if MultiplayerSession.is_session_active:
+		return MultiplayerSession.get_local_player()
+	return get_tree().get_first_node_in_group("player") as Node2D
+
+
 func _fit_to_safe_area() -> void:
 	var viewport_size := get_viewport().get_visible_rect().size
 	var safe_rect := UISafeArea.get_safe_rect(viewport_size)
-	var health_width := minf(356.0, maxf(260.0, safe_rect.size.x - 40.0))
+	var health_width := minf(356.0, maxf(220.0, safe_rect.size.x - 40.0))
 	health_panel.position = safe_rect.position + Vector2(20.0, 20.0)
-	health_panel.size = Vector2(health_width, 80.0)
+	health_panel.size = Vector2(health_width, 96.0)
 	health_bar.custom_minimum_size.x = minf(220.0, health_width - 32.0)
+	var health_font_size := 16
+	if health_width < 300.0:
+		health_font_size = 12
+	elif health_width < 340.0:
+		health_font_size = 14
+	health_label.add_theme_font_size_override("font_size", health_font_size)
+	if is_instance_valid(_teammate_panel):
+		_teammate_panel.position = safe_rect.position + Vector2(20.0, 124.0)
+		var teammate_height := clampf(
+			_teammate_panel.get_combined_minimum_size().y,
+			0.0,
+			safe_rect.size.y - 260.0
+		)
+		_teammate_panel.size = Vector2(health_width, teammate_height)
 
-	exit_button.custom_minimum_size = Vector2(112.0, 48.0)
-	exit_button.size = exit_button.custom_minimum_size
-	exit_button.position = Vector2(
-		safe_rect.position.x + 20.0,
-		health_panel.position.y + health_panel.size.y + 8.0
-	)
-	pause_button.custom_minimum_size = Vector2(112.0, 48.0)
-	pause_button.size = pause_button.custom_minimum_size
-	var pause_position := Vector2(
-		exit_button.position.x + exit_button.size.x + 8.0,
-		exit_button.position.y
-	)
-	if pause_position.x + pause_button.size.x > safe_rect.end.x - 12.0:
-		pause_position.x = exit_button.position.x
-		pause_position.y += exit_button.size.y + 8.0
-	pause_button.position = pause_position
 	_position_context_action_button(safe_rect)
 
 	if is_instance_valid(objective_panel):
@@ -176,6 +217,216 @@ func _fit_to_safe_area() -> void:
 		notification_box.offset_right = center_delta_x + 280.0
 		notification_box.offset_top = safe_rect.end.y - viewport_size.y - 176.0
 		notification_box.offset_bottom = safe_rect.end.y - viewport_size.y - 96.0
+
+
+func _create_teammate_health_panel() -> void:
+	_teammate_panel = PanelContainer.new()
+	_teammate_panel.name = "TeammateHealthPanel"
+	_teammate_panel.visible = MultiplayerSession.is_session_active
+	_teammate_panel.add_theme_stylebox_override(
+		"panel",
+		UIThemeHelper.create_panel_style(Color("#35131F"), Color("#F06489"), 10)
+	)
+	add_child(_teammate_panel)
+
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 10)
+	margin.add_theme_constant_override("margin_right", 10)
+	margin.add_theme_constant_override("margin_top", 8)
+	margin.add_theme_constant_override("margin_bottom", 8)
+	_teammate_panel.add_child(margin)
+
+	_teammate_rows = VBoxContainer.new()
+	_teammate_rows.add_theme_constant_override("separation", 4)
+	margin.add_child(_teammate_rows)
+	_refresh_teammate_health()
+	MultiplayerSession.roster_changed.connect(_refresh_teammate_health)
+
+
+func _refresh_teammate_health() -> void:
+	if not is_instance_valid(_teammate_panel) or not is_instance_valid(_teammate_rows):
+		return
+	var teammate_ids: Array[int] = []
+	var local_peer := multiplayer.get_unique_id()
+	if MultiplayerSession.is_session_active:
+		for peer_id in MultiplayerSession.get_lobby_peer_ids():
+			if peer_id != local_peer:
+				teammate_ids.append(peer_id)
+	_teammate_panel.visible = not teammate_ids.is_empty()
+	for child in _teammate_rows.get_children():
+		child.queue_free()
+	if teammate_ids.is_empty():
+		_teammate_panel.size = Vector2.ZERO
+		return
+
+	var title := Label.new()
+	title.text = "TEAM HEALTH"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 12)
+	_teammate_rows.add_child(title)
+
+	for peer_id in teammate_ids:
+		var health := MultiplayerSession.get_player_health(peer_id)
+		var row := VBoxContainer.new()
+		row.add_theme_constant_override("separation", 2)
+		_teammate_rows.add_child(row)
+		var label := Label.new()
+		var display_name := MultiplayerSession.get_display_name(peer_id)
+		display_name += " (%s)" % String(MultiplayerSession.get_player_role(peer_id)).to_upper()
+		if peer_id == 1:
+			display_name += " (Host)"
+		if bool(health.get("defeated", false)):
+			label.text = "%s: DEFEATED" % display_name
+		else:
+			label.text = "%s: %d / %d" % [
+				display_name,
+				int(health.get("health", 100)),
+				int(health.get("max_health", 100)),
+			]
+		label.add_theme_font_size_override("font_size", 12)
+		row.add_child(label)
+		var bar := ProgressBar.new()
+		bar.min_value = 0
+		bar.max_value = maxi(int(health.get("max_health", 100)), 1)
+		bar.value = int(health.get("health", 100))
+		bar.show_percentage = false
+		bar.custom_minimum_size = Vector2(180.0, 10.0)
+		_style_health_bar(bar)
+		row.add_child(bar)
+	_fit_to_safe_area()
+
+
+func _create_exit_direction_indicator() -> void:
+	_exit_direction_overlay = Control.new()
+	_exit_direction_overlay.name = "ExitDirectionIndicator"
+	_exit_direction_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_exit_direction_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_exit_direction_overlay)
+
+	_exit_direction_arrow = Polygon2D.new()
+	_exit_direction_arrow.polygon = PackedVector2Array([
+		Vector2(0.0, -18.0),
+		Vector2(-9.0, 7.0),
+		Vector2(-3.5, 4.0),
+		Vector2(0.0, 10.0),
+		Vector2(3.5, 4.0),
+		Vector2(9.0, 7.0),
+	])
+	_exit_direction_arrow.color = Color("#72FF9B")
+	_exit_direction_arrow.visible = false
+	_exit_direction_overlay.add_child(_exit_direction_arrow)
+
+	_exit_direction_label = Label.new()
+	_exit_direction_label.text = "EXIT"
+	_exit_direction_label.size = Vector2(64.0, 22.0)
+	_exit_direction_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_exit_direction_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_exit_direction_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_exit_direction_label.add_theme_font_size_override("font_size", 14)
+	_exit_direction_label.add_theme_color_override("font_color", Color.WHITE)
+	_exit_direction_label.add_theme_color_override("font_outline_color", Color("#160910"))
+	_exit_direction_label.add_theme_constant_override("outline_size", 4)
+	_exit_direction_label.visible = false
+	_exit_direction_overlay.add_child(_exit_direction_label)
+
+
+func _style_pause_button() -> void:
+	pause_button.custom_minimum_size = Vector2(50.0, 50.0)
+	pause_button.tooltip_text = "PAUSE"
+	pause_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	pause_button.add_theme_stylebox_override(
+		"normal",
+		_create_pause_button_style(Color("#35131F"), Color("#F06489"))
+	)
+	pause_button.add_theme_stylebox_override(
+		"hover",
+		_create_pause_button_style(Color("#4A1A2B"), Color("#FF8FA9"))
+	)
+	pause_button.add_theme_stylebox_override(
+		"pressed",
+		_create_pause_button_style(Color("#27101A"), Color("#E04F78"))
+	)
+	pause_button.add_theme_stylebox_override(
+		"focus",
+		_create_pause_button_style(Color("#4A1A2B"), Color("#FF8FA9"))
+	)
+
+
+func _create_pause_button_style(background: Color, border: Color) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = background
+	style.border_color = border
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(10)
+	style.content_margin_left = 0.0
+	style.content_margin_right = 0.0
+	style.content_margin_top = 0.0
+	style.content_margin_bottom = 0.0
+	return style
+
+
+func _update_exit_direction_indicator() -> void:
+	if not is_instance_valid(_exit_direction_arrow) or not is_instance_valid(_exit_direction_label):
+		return
+
+	var exit_node: Node2D = null
+	for node in get_tree().get_nodes_in_group("level_exit"):
+		if (
+			is_instance_valid(node)
+			and node is Node2D
+			and node.has_meta("exit_unlocked")
+			and bool(node.get_meta("exit_unlocked"))
+		):
+			exit_node = node as Node2D
+			break
+
+	var player := _get_controlled_player()
+	if exit_node == null or not is_instance_valid(player):
+		_exit_direction_arrow.visible = false
+		_exit_direction_label.visible = false
+		return
+
+	var viewport_size := get_viewport().get_visible_rect().size
+	var safe_rect := UISafeArea.get_safe_rect(viewport_size)
+	var margin := 44.0
+	var indicator_rect := Rect2(
+		safe_rect.position + Vector2.ONE * margin,
+		safe_rect.size - Vector2.ONE * margin * 2.0
+	)
+	if indicator_rect.size.x <= 0.0 or indicator_rect.size.y <= 0.0:
+		indicator_rect = Rect2(
+			Vector2.ONE * margin,
+			viewport_size - Vector2.ONE * margin * 2.0
+		)
+
+	var canvas_transform := get_viewport().get_canvas_transform()
+	var exit_screen_position: Vector2 = canvas_transform * exit_node.global_position
+	if indicator_rect.has_point(exit_screen_position):
+		_exit_direction_arrow.visible = false
+		_exit_direction_label.visible = false
+		return
+
+	var player_screen_position: Vector2 = canvas_transform * player.global_position
+	var direction := exit_screen_position - player_screen_position
+	if direction.length_squared() <= 0.001:
+		_exit_direction_arrow.visible = false
+		_exit_direction_label.visible = false
+		return
+
+	var center := indicator_rect.get_center()
+	var half_size := indicator_rect.size * 0.5
+	var scale_x := INF if absf(direction.x) <= 0.001 else half_size.x / absf(direction.x)
+	var scale_y := INF if absf(direction.y) <= 0.001 else half_size.y / absf(direction.y)
+	var edge_position := center + direction * minf(scale_x, scale_y)
+	_exit_direction_arrow.position = edge_position
+	_exit_direction_arrow.rotation = direction.angle() + PI * 0.5
+
+	var label_position := edge_position + Vector2(-32.0, 15.0)
+	label_position.x = clampf(label_position.x, safe_rect.position.x, safe_rect.end.x - 64.0)
+	label_position.y = clampf(label_position.y, safe_rect.position.y, safe_rect.end.y - 22.0)
+	_exit_direction_label.position = label_position
+	_exit_direction_arrow.visible = true
+	_exit_direction_label.visible = true
 
 
 func _setup_command_button(button: Button, icon: Texture2D, label_text: String) -> void:
@@ -260,6 +511,10 @@ func _set_active_command(command: String) -> void:
 	_refresh_command_button_styles()
 	if is_instance_valid(_mobile_controls):
 		_mobile_controls.set_active_command(command)
+
+
+func get_active_minion_command() -> String:
+	return _active_command
 
 
 func _create_context_action_button() -> void:
@@ -354,14 +609,22 @@ func _refresh_context_action_button() -> void:
 		return
 
 	if is_instance_valid(_context_button_icon):
-		_context_button_icon.visible = _context_is_join_attack
+		_context_button_icon.visible = _context_is_join_attack and _local_multiplayer_role != "dendritic"
 	if is_instance_valid(_context_button_label):
-		_context_button_label.text = "JOIN ATTACK" if _context_is_join_attack else "INFECT"
+		var dendritic_role := MultiplayerSession.is_session_active and _local_multiplayer_role == "dendritic"
+		var alert_cooldown := 0
+		var local_player := get_tree().get_first_node_in_group("dendritic_players")
+		if is_instance_valid(local_player):
+			alert_cooldown = ceili(float(local_player.get("alert_cooldown_timer")))
+		if dendritic_role:
+			_context_button_label.text = "ALERT" if alert_cooldown <= 0 else "ALERT %d" % alert_cooldown
+		else:
+			_context_button_label.text = "JOIN ATTACK" if _context_is_join_attack else "INFECT"
 		_context_button_label.add_theme_font_size_override(
 			"font_size",
-			10 if _context_is_join_attack else 12
+			10 if _context_is_join_attack and _local_multiplayer_role != "dendritic" else 12
 		)
-	context_action_button.tooltip_text = "JOIN ATTACK" if _context_is_join_attack else "INFECT"
+	context_action_button.tooltip_text = "ALERT" if _local_multiplayer_role == "dendritic" else ("JOIN ATTACK" if _context_is_join_attack else "INFECT")
 	var radius: int = roundi(context_action_button.size.x * 0.5)
 	for state in ["normal", "hover", "pressed", "disabled", "focus"]:
 		context_action_button.add_theme_stylebox_override(
@@ -434,13 +697,26 @@ func _can_keep_join_target(player: Node2D, target: Node2D) -> bool:
 
 
 func update_context_action(delta: float) -> void:
-	var player := get_tree().get_first_node_in_group("player") as Node2D
-	if not is_instance_valid(player) or not player.visible:
+	if MultiplayerSession.is_session_active and _local_multiplayer_role == "dendritic":
+		_mobile_controls.set_interaction_label("ALERT")
+		_refresh_context_action_button()
+		return
+	var player := _get_controlled_player()
+	if not is_instance_valid(player):
+		nearby_target = null
+		_join_target_lost_time = 0.0
+		_set_context_action_mode(false)
+		_mobile_controls.set_interaction_label("")
+		return
+
+	_mobile_controls.set_interaction_label(
+		_get_interaction_label(player)
+	)
+	if not player.visible:
 		nearby_target = null
 		_join_target_lost_time = 0.0
 		_set_context_action_mode(false)
 		return
-
 	if is_instance_valid(_find_nearby_infectable_cell(player)):
 		nearby_target = null
 		_join_target_lost_time = 0.0
@@ -465,9 +741,24 @@ func update_context_action(delta: float) -> void:
 	_set_context_action_mode(false)
 
 
+func _get_interaction_label(player: Node2D) -> String:
+	var inside_cell: bool = player.get("inside_cell") == true
+	if MultiplayerSession.is_session_active and inside_cell:
+		return "REPLICATING"
+	if player.get("is_transitioning") == true:
+		return ""
+	if inside_cell:
+		return "EXIT" if is_instance_valid(player.get("host_cell")) else ""
+	if is_instance_valid(_find_nearby_infectable_cell(player)):
+		return "INFECT"
+	return ""
+
+
 func _on_context_action_button_pressed() -> void:
-	var player := get_tree().get_first_node_in_group("player") as Node2D
-	if is_instance_valid(player) and player.has_method("perform_context_interaction"):
+	var player := _get_controlled_player()
+	if is_instance_valid(player) and player.has_method("request_player_alert"):
+		player.request_player_alert()
+	elif is_instance_valid(player) and player.has_method("perform_context_interaction"):
 		player.perform_context_interaction()
 
 
@@ -496,7 +787,7 @@ func _on_pause_button_pressed() -> void:
 
 
 func _open_pause_menu() -> void:
-	if is_instance_valid(_pause_overlay) or is_instance_valid(_exit_dialog):
+	if is_instance_valid(_pause_overlay):
 		return
 
 	var in_multiplayer: bool = MultiplayerSession.is_session_active
@@ -506,8 +797,9 @@ func _open_pause_menu() -> void:
 
 	var viewport_size: Vector2 = get_viewport().get_visible_rect().size
 	var safe_rect := UISafeArea.get_safe_rect(viewport_size)
-	var panel_width: float = minf(460.0, maxf(280.0, safe_rect.size.x - 32.0))
-	var panel_height: float = minf(390.0, maxf(320.0, safe_rect.size.y - 32.0))
+	var compact_menu: bool = safe_rect.size.y < 400.0
+	var panel_width: float = minf(460.0, maxf(220.0, safe_rect.size.x - 24.0))
+	var panel_height: float = minf(390.0, maxf(240.0, safe_rect.size.y - 16.0))
 	var overlay := Control.new()
 	overlay.name = "PauseOverlay"
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -527,59 +819,116 @@ func _open_pause_menu() -> void:
 	var panel_size := Vector2(panel_width, panel_height)
 	panel.position = safe_rect.get_center() - panel_size * 0.5
 	panel.size = panel_size
+	var panel_style := UIThemeHelper.create_panel_style(
+		Color(0.10, 0.03, 0.06, 0.98),
+		Color(0.78, 0.25, 0.36, 0.95),
+		14
+	)
+	panel_style.content_margin_left = 12.0
+	panel_style.content_margin_right = 12.0
+	panel_style.content_margin_top = 12.0
+	panel_style.content_margin_bottom = 12.0
 	panel.add_theme_stylebox_override(
 		"panel",
-		UIThemeHelper.create_panel_style(Color(0.10, 0.03, 0.06, 0.98), Color(0.78, 0.25, 0.36, 0.95), 14)
+		panel_style
 	)
 	overlay.add_child(panel)
 
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 18)
 	margin.add_theme_constant_override("margin_right", 18)
-	margin.add_theme_constant_override("margin_top", 14)
-	margin.add_theme_constant_override("margin_bottom", 14)
+	margin.add_theme_constant_override("margin_top", 8 if compact_menu else 14)
+	margin.add_theme_constant_override("margin_bottom", 8 if compact_menu else 14)
 	panel.add_child(margin)
 
 	var layout := VBoxContainer.new()
-	layout.add_theme_constant_override("separation", 8)
+	layout.add_theme_constant_override("separation", 5 if compact_menu else 8)
 	margin.add_child(layout)
 
 	var title := Label.new()
-	title.text = "PAUSED"
+	title.text = (
+		"MATCH PAUSED"
+		if MultiplayerSession.is_session_active and MultiplayerSession.is_global_paused()
+		else ("MULTIPLAYER MENU" if MultiplayerSession.is_session_active else "PAUSED")
+	)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 24)
+	title.add_theme_font_size_override("font_size", 20 if compact_menu else 24)
 	layout.add_child(title)
 
 	var message := Label.new()
 	message.text = (
-		"Multiplayer continues while this menu is open. Restart is unavailable."
-		if in_multiplayer
-		else "The current level is paused."
+		"Waiting for the host to resume the match."
+		if in_multiplayer and MultiplayerSession.is_global_paused()
+		else ("The match is still active." if in_multiplayer else "The current level is paused.")
 	)
 	message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	message.custom_minimum_size.y = 42.0
-	message.add_theme_font_size_override("font_size", 14)
+	message.custom_minimum_size.y = 30.0 if compact_menu else 42.0
+	message.add_theme_font_size_override("font_size", 12 if compact_menu else 14)
 	layout.add_child(message)
 
-	var resume_button := _create_pause_menu_button("RESUME", true)
-	resume_button.pressed.connect(_on_resume_button_pressed)
-	layout.add_child(resume_button)
+	var button_height := 48.0 if compact_menu else 52.0
+	if in_multiplayer:
+		var globally_paused := MultiplayerSession.is_global_paused()
+		if MultiplayerSession.is_host:
+			if globally_paused:
+				var resume_match := _create_pause_menu_button("RESUME MATCH", true, button_height)
+				resume_match.pressed.connect(_on_multiplayer_resume_match_pressed)
+				layout.add_child(resume_match)
+			else:
+				var pause_match := _create_pause_menu_button("PAUSE MATCH", true, button_height)
+				pause_match.pressed.connect(_on_multiplayer_pause_match_pressed)
+				layout.add_child(pause_match)
 
-	var restart_button := _create_pause_menu_button("RESTART LEVEL")
-	restart_button.disabled = in_multiplayer
-	restart_button.pressed.connect(_on_restart_level_button_pressed)
-	layout.add_child(restart_button)
+			var pending_name := MultiplayerSession.get_pending_pause_request_name()
+			if not pending_name.is_empty():
+				var request_label := Label.new()
+				request_label.text = "%s requested pause/resume." % pending_name
+				request_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				layout.add_child(request_label)
+				var approve := _create_pause_menu_button("APPROVE", false, button_height)
+				approve.pressed.connect(MultiplayerSession.approve_pause_request)
+				layout.add_child(approve)
+				var decline := _create_pause_menu_button("DECLINE", false, button_height)
+				decline.pressed.connect(MultiplayerSession.decline_pause_request)
+				layout.add_child(decline)
+		elif globally_paused:
+			var request_resume := _create_pause_menu_button("REQUEST RESUME", true, button_height)
+			request_resume.pressed.connect(MultiplayerSession.request_global_resume)
+			layout.add_child(request_resume)
+		else:
+			var continue_playing := _create_pause_menu_button("CONTINUE PLAYING", true, button_height)
+			continue_playing.pressed.connect(_on_resume_button_pressed)
+			layout.add_child(continue_playing)
+			var request_pause := _create_pause_menu_button("REQUEST PAUSE", false, button_height)
+			request_pause.pressed.connect(MultiplayerSession.request_global_pause)
+			layout.add_child(request_pause)
 
-	var main_menu_button := _create_pause_menu_button("MAIN MENU")
-	main_menu_button.pressed.connect(_on_pause_main_menu_button_pressed)
-	layout.add_child(main_menu_button)
+		var main_menu_button := _create_pause_menu_button("MAIN MENU", false, button_height)
+		main_menu_button.pressed.connect(_on_pause_main_menu_button_pressed)
+		layout.add_child(main_menu_button)
+	else:
+		var resume_button := _create_pause_menu_button("RESUME", true, button_height)
+		resume_button.pressed.connect(_on_resume_button_pressed)
+		layout.add_child(resume_button)
+
+		var restart_button := _create_pause_menu_button("RESTART LEVEL", false, button_height)
+		restart_button.pressed.connect(_on_restart_level_button_pressed)
+		layout.add_child(restart_button)
+
+		var main_menu_button := _create_pause_menu_button("MAIN MENU", false, button_height)
+		main_menu_button.pressed.connect(_on_pause_main_menu_button_pressed)
+		layout.add_child(main_menu_button)
 
 
-func _create_pause_menu_button(label: String, is_accent: bool = false) -> Button:
+func _create_pause_menu_button(
+	label: String,
+	is_accent: bool = false,
+	minimum_height: float = 52.0
+) -> Button:
 	var button := Button.new()
 	button.text = label
-	button.custom_minimum_size = Vector2(0.0, 52.0)
+	button.custom_minimum_size = Vector2(0.0, minimum_height)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UIThemeHelper.style_button(button, is_accent)
 	return button
@@ -588,6 +937,7 @@ func _create_pause_menu_button(label: String, is_accent: bool = false) -> Button
 func _pause_game_if_singleplayer() -> void:
 	if MultiplayerSession.is_session_active:
 		return
+	_tree_was_paused_before_menu = get_tree().paused
 	get_tree().paused = true
 	_paused_by_hud = true
 
@@ -595,7 +945,7 @@ func _pause_game_if_singleplayer() -> void:
 func _resume_game_if_paused_by_hud() -> void:
 	if not _paused_by_hud:
 		return
-	get_tree().paused = false
+	get_tree().paused = _tree_was_paused_before_menu
 	_paused_by_hud = false
 
 
@@ -614,6 +964,16 @@ func _on_resume_button_pressed() -> void:
 	_close_pause_menu()
 
 
+func _on_multiplayer_pause_match_pressed() -> void:
+	MultiplayerSession.set_global_pause(true)
+	_close_pause_menu()
+
+
+func _on_multiplayer_resume_match_pressed() -> void:
+	MultiplayerSession.set_global_pause(false)
+	_close_pause_menu()
+
+
 func _on_restart_level_button_pressed() -> void:
 	if MultiplayerSession.is_session_active or not is_instance_valid(_pause_overlay):
 		return
@@ -625,6 +985,93 @@ func _on_restart_level_button_pressed() -> void:
 func _on_pause_main_menu_button_pressed() -> void:
 	if not is_instance_valid(_pause_overlay):
 		return
+	if _has_unsaved_progress():
+		_show_leave_confirmation()
+		return
+	_leave_to_main_menu()
+
+
+func _has_unsaved_progress() -> bool:
+	var objective_progress: bool = (
+		is_instance_valid(objective_bar)
+		and objective_bar.value > objective_bar.min_value
+	)
+	var health_changed: bool = (
+		is_instance_valid(health_bar)
+		and health_bar.value < health_bar.max_value
+	)
+	return objective_progress or health_changed
+
+
+func _show_leave_confirmation() -> void:
+	if not is_instance_valid(_pause_overlay):
+		return
+	if is_instance_valid(_pause_overlay.get_node_or_null("LeaveConfirmation")):
+		return
+
+	var viewport_size := get_viewport().get_visible_rect().size
+	var safe_rect := UISafeArea.get_safe_rect(viewport_size)
+	var confirmation := Control.new()
+	confirmation.name = "LeaveConfirmation"
+	confirmation.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	confirmation.process_mode = Node.PROCESS_MODE_ALWAYS
+	confirmation.mouse_filter = Control.MOUSE_FILTER_STOP
+	confirmation.z_index = 1
+	_pause_overlay.add_child(confirmation)
+
+	var backdrop := ColorRect.new()
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	backdrop.color = Color(0.0, 0.0, 0.0, 0.72)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	confirmation.add_child(backdrop)
+
+	var panel_size := Vector2(
+		minf(420.0, safe_rect.size.x - 24.0),
+		minf(300.0, safe_rect.size.y - 24.0)
+	)
+	var panel := PanelContainer.new()
+	panel.position = safe_rect.get_center() - panel_size * 0.5
+	panel.size = panel_size
+	panel.add_theme_stylebox_override(
+		"panel",
+		UIThemeHelper.create_panel_style(Color("#35131F"), Color("#F06489"), 14)
+	)
+	confirmation.add_child(panel)
+
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 16)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
+	panel.add_child(margin)
+
+	var layout := VBoxContainer.new()
+	layout.add_theme_constant_override("separation", 10)
+	margin.add_child(layout)
+
+	var title := Label.new()
+	title.text = "UNSAVED PROGRESS"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 20)
+	layout.add_child(title)
+
+	var message := Label.new()
+	message.text = "Progress in this level is not saved. Leave for the main menu?"
+	message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	message.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	layout.add_child(message)
+
+	var leave_button := _create_pause_menu_button("LEAVE LEVEL", true)
+	leave_button.pressed.connect(_leave_to_main_menu)
+	layout.add_child(leave_button)
+
+	var cancel_button := _create_pause_menu_button("CANCEL")
+	cancel_button.pressed.connect(confirmation.queue_free)
+	layout.add_child(cancel_button)
+
+
+func _leave_to_main_menu() -> void:
 	_close_pause_menu()
 	if MultiplayerSession.is_session_active:
 		MultiplayerSession.cancel_session()
@@ -638,6 +1085,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		and not event.echo
 		and event.keycode == KEY_F3
 	):
+		if is_instance_valid(
+			get_tree().get_first_node_in_group("network_diagnostics_overlay")
+		):
+			return
 		performance_diagnostics_enabled = not performance_diagnostics_enabled
 		if is_instance_valid(_performance_panel):
 			_performance_panel.visible = performance_diagnostics_enabled
@@ -662,80 +1113,37 @@ func _handle_pause_input() -> void:
 		return
 	_last_pause_input_msec = now_msec
 
-	if is_instance_valid(_exit_dialog):
-		_on_exit_cancelled()
-	elif is_instance_valid(_pause_overlay):
-		_close_pause_menu()
+	if is_instance_valid(_pause_overlay):
+		var confirmation := _pause_overlay.get_node_or_null("LeaveConfirmation")
+		if is_instance_valid(confirmation):
+			confirmation.queue_free()
+		else:
+			_close_pause_menu()
 	elif TutorialManager.is_tutorial_active():
 		TutorialManager.skip_tutorial()
 	else:
 		_open_pause_menu()
 
 
-func _on_exit_button_pressed() -> void:
-	if is_instance_valid(_exit_dialog) or is_instance_valid(_pause_overlay):
-		return
-
-	_pause_game_if_singleplayer()
-	if is_instance_valid(_mobile_controls):
-		_mobile_controls.suspend_input(true)
-	_exit_dialog = ConfirmationDialog.new()
-	_exit_dialog.title = "Confirm Exit"
-	_exit_dialog.dialog_text = EXIT_CONFIRMATION_TEXT
-	_exit_dialog.ok_button_text = "EXIT"
-	_exit_dialog.cancel_button_text = "CANCEL"
-	_exit_dialog.process_mode = Node.PROCESS_MODE_ALWAYS
-	_exit_dialog.confirmed.connect(_on_exit_confirmed)
-	_exit_dialog.canceled.connect(_on_exit_cancelled)
-	_exit_dialog.close_requested.connect(_on_exit_cancelled)
-
-	var cancel_button := _exit_dialog.get_cancel_button()
-	cancel_button.custom_minimum_size = Vector2(112.0, 48.0)
-	UIThemeHelper.style_button(cancel_button, false)
-
-	var confirm_button := _exit_dialog.get_ok_button()
-	confirm_button.custom_minimum_size = Vector2(112.0, 48.0)
-	UIThemeHelper.style_button(confirm_button, true)
-
-	get_tree().root.add_child(_exit_dialog)
-	_exit_dialog.popup_centered(Vector2i(460, 190))
-
-
-func _on_exit_cancelled() -> void:
-	_close_exit_dialog()
-
-
-func _on_exit_confirmed() -> void:
-	_close_exit_dialog()
-	if MultiplayerSession.is_session_active:
-		MultiplayerSession.cancel_session()
-	GameManager.load_main_menu()
-
-
-func _close_exit_dialog() -> void:
-	_resume_game_if_paused_by_hud()
-	if is_instance_valid(_mobile_controls):
-		_mobile_controls.suspend_input(false)
-	if is_instance_valid(_exit_dialog):
-		_exit_dialog.queue_free()
-	_exit_dialog = null
-
-
 func _exit_tree() -> void:
 	if _paused_by_hud:
-		get_tree().paused = false
+		get_tree().paused = _tree_was_paused_before_menu
 		_paused_by_hud = false
-	if is_instance_valid(_exit_dialog):
-		_exit_dialog.queue_free()
-		_exit_dialog = null
 
 
 func _process(delta: float) -> void:
+	if MultiplayerSession.is_session_active:
+		_update_readiness_overlay()
 	_context_scan_timer += delta
 	if _context_scan_timer >= CONTEXT_SCAN_INTERVAL:
 		var elapsed: float = _context_scan_timer
 		_context_scan_timer = 0.0
 		update_context_action(elapsed)
+
+	_exit_direction_update_timer -= delta
+	if _exit_direction_update_timer <= 0.0:
+		_exit_direction_update_timer = CONTEXT_SCAN_INTERVAL
+		_update_exit_direction_indicator()
 
 	if not performance_diagnostics_enabled:
 		return
@@ -744,6 +1152,54 @@ func _process(delta: float) -> void:
 	if _diagnostics_update_timer <= 0.0:
 		_diagnostics_update_timer = DIAGNOSTICS_UPDATE_INTERVAL
 		_update_performance_diagnostics()
+
+
+func _on_multiplayer_status_changed(_message: String, _is_error: bool) -> void:
+	_update_readiness_overlay()
+
+
+func _update_readiness_overlay() -> void:
+	if not MultiplayerSession.is_session_active:
+		if is_instance_valid(_readiness_overlay):
+			_readiness_overlay.queue_free()
+			_readiness_overlay = null
+		return
+
+	if MultiplayerSession.is_match_ready():
+		if is_instance_valid(_readiness_overlay):
+			_readiness_overlay.queue_free()
+			_readiness_overlay = null
+		return
+
+	if is_instance_valid(_readiness_overlay):
+		return
+
+	var safe_rect := UISafeArea.get_safe_rect(get_viewport().get_visible_rect().size)
+	_readiness_overlay = Control.new()
+	_readiness_overlay.name = "MultiplayerReadinessOverlay"
+	_readiness_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_readiness_overlay.process_mode = Node.PROCESS_MODE_ALWAYS
+	_readiness_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_readiness_overlay.z_index = 95
+	add_child(_readiness_overlay)
+
+	var panel := PanelContainer.new()
+	var panel_size := Vector2(minf(420.0, safe_rect.size.x - 24.0), 74.0)
+	panel.position = safe_rect.get_center() - Vector2(panel_size.x * 0.5, panel_size.y * 0.5)
+	panel.size = panel_size
+	panel.add_theme_stylebox_override(
+		"panel",
+		UIThemeHelper.create_panel_style(Color("#35131F"), Color("#F06489"), 12)
+	)
+	_readiness_overlay.add_child(panel)
+
+	var label := Label.new()
+	label.text = "WAITING FOR PLAYERS TO FINISH OR SKIP TUTORIAL..."
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	panel.add_child(label)
 
 
 func _create_performance_diagnostics() -> void:
@@ -809,11 +1265,46 @@ func _update_performance_diagnostics() -> void:
 	]
 
 
+func _health_color(current: int, maximum: int) -> Color:
+	var ratio := 0.0
+	if maximum > 0:
+		ratio = clampf(float(current) / float(maximum), 0.0, 1.0)
+	if ratio <= 0.0:
+		return Color("#3A3A3A")
+	if ratio <= 0.30:
+		return Color("#D84A58")
+	if ratio <= 0.60:
+		return Color("#E7C44A")
+	return Color("#4CAF72")
+
+
+func _style_health_bar(bar: ProgressBar) -> void:
+	var maximum := maxi(int(bar.max_value), 1)
+	var current := clampi(int(bar.value), 0, maximum)
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = _health_color(current, maximum)
+	fill.corner_radius_top_left = 4
+	fill.corner_radius_top_right = 4
+	fill.corner_radius_bottom_left = 4
+	fill.corner_radius_bottom_right = 4
+	bar.add_theme_stylebox_override("fill", fill)
+	var background := StyleBoxFlat.new()
+	background.bg_color = Color("#25292C")
+	background.corner_radius_top_left = 4
+	background.corner_radius_top_right = 4
+	background.corner_radius_bottom_left = 4
+	background.corner_radius_bottom_right = 4
+	bar.add_theme_stylebox_override("background", background)
+
+
 func update_player_health(current: int, maximum: int) -> void:
 	health_bar.max_value = maximum
 	health_bar.value = current
+	_style_health_bar(health_bar)
 
-	health_label.text = "VIRUS HEALTH: %d / %d" % [
+	var character_name := "DENDRITIC CELL" if _local_multiplayer_role == "dendritic" else "VIRUS"
+	health_label.text = "%s HEALTH: %d / %d" % [
+		character_name,
 		current,
 		maximum
 	]
@@ -821,6 +1312,10 @@ func update_player_health(current: int, maximum: int) -> void:
 
 # FOLLOW COMMAND
 func _on_follow_button_pressed() -> void:
+	if MultiplayerSession.is_session_active:
+		if MultiplayerSession.request_minion_command("follow"):
+			_set_active_command("follow")
+		return
 	_set_active_command("follow")
 	var minions := get_tree().get_nodes_in_group("minions")
 
@@ -828,21 +1323,31 @@ func _on_follow_button_pressed() -> void:
 		if is_instance_valid(minion) and minion.has_method("set_command"):
 			minion.set_command(0)
 
-	print("Follow command issued to %d minions." % minions.size())
+	GameManager.log_gameplay(
+		"Follow command issued to %d minions.",
+		[minions.size()]
+	)
 
 
 # CAPTURE COMMAND
 func _on_capture_button_pressed() -> void:
-	var player := get_tree().get_first_node_in_group("player") as Node2D
+	if MultiplayerSession.is_session_active:
+		if MultiplayerSession.get_local_player_role() != "virus":
+			return
+		if MultiplayerSession.request_minion_command("capture"):
+			_set_active_command("capture")
+		return
+
+	var player := _get_controlled_player()
 
 	if not is_instance_valid(player):
-		print("Cannot capture: Player not found.")
+		GameManager.log_gameplay("Cannot capture: Player not found.")
 		return
 
 	var selected_target := _find_nearest_active_target(player)
 
 	if not is_instance_valid(selected_target):
-		print("No available enemies to capture.")
+		GameManager.log_gameplay("No available enemies to capture.")
 		return
 
 	_set_active_command("capture")
@@ -863,9 +1368,9 @@ func _on_capture_button_pressed() -> void:
 		if selected_target.is_in_group("neutrophils")
 		else ("NKT cell" if selected_target.is_in_group("nkt_cells") else "immune cell")
 	)
-	print(
-		"Capture command: %d minions assigned to %s (%s)."
-		% [assigned_count, selected_target.name, target_kind]
+	GameManager.log_gameplay(
+		"Capture command: %d minions assigned to %s (%s).",
+		[assigned_count, selected_target.name, target_kind]
 	)
 
 
@@ -893,8 +1398,12 @@ func _find_nearest_active_target(player: Node2D) -> Node2D:
 
 # DEFEND COMMAND
 func _on_defend_button_pressed() -> void:
+	if MultiplayerSession.is_session_active:
+		if MultiplayerSession.request_minion_command("defend"):
+			_set_active_command("defend")
+		return
 	_set_active_command("defend")
-	var player := get_tree().get_first_node_in_group("player") as Node2D
+	var player := _get_controlled_player()
 
 	if not is_instance_valid(player):
 		return
@@ -905,7 +1414,10 @@ func _on_defend_button_pressed() -> void:
 		if is_instance_valid(minion) and minion.has_method("set_command"):
 			minion.set_command(2, player.global_position)
 
-	print("Defend command issued to %d minions." % minions.size())
+	GameManager.log_gameplay(
+		"Defend command issued to %d minions.",
+		[minions.size()]
+	)
 
 
 # OBJECTIVE DISPLAY
@@ -1026,3 +1538,77 @@ func show_notification(text: String, color: Color = Color(1.0, 0.85, 0.45)) -> v
 	tween.tween_interval(1.5)
 	tween.tween_property(label, "modulate:a", 0.0, 0.7)
 	tween.tween_callback(label.queue_free)
+
+
+func set_multiplayer_objective_progress(current: int, total: int) -> void:
+	if not MultiplayerSession.is_session_active:
+		return
+	var count := clampi(current, 0, maxi(total, 1))
+	if MultiplayerSession.get_local_player_role() == "dendritic":
+		set_objective(
+			"HOST CELLS COMPLETED: %d / %d" % [count, total],
+			"Stop viruses completing replication and emerging.",
+			count, total
+		)
+	else:
+		set_objective(
+			"HOST CELLS COMPLETED: %d / %d" % [count, total],
+			"Complete replication and emerge from each host cell.",
+			count, total
+		)
+
+func _show_multiplayer_match_result(winning_role: String) -> void:
+	if not MultiplayerSession.is_session_active:
+		return
+
+	if has_node("MultiplayerResult"):
+		return
+
+	var local_role := MultiplayerSession.get_local_player_role()
+	var won := local_role == winning_role
+
+	var overlay := ColorRect.new()
+	overlay.name = "MultiplayerResult"
+	overlay.process_mode = Node.PROCESS_MODE_ALWAYS
+	overlay.color = Color(0.08, 0.02, 0.05, 0.95)
+	overlay.z_index = 100
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(overlay)
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var center := CenterContainer.new()
+	overlay.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var panel := VBoxContainer.new()
+	panel.custom_minimum_size = Vector2(300, 0)
+	panel.add_theme_constant_override("separation", 20)
+	center.add_child(panel)
+
+	var heading := Label.new()
+	heading.text = "VICTORY" if won else "DEFEAT"
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	heading.add_theme_font_size_override("font_size", 42)
+	heading.add_theme_color_override(
+		"font_color",
+		Color("#73E69B") if won else Color("#F06489")
+	)
+	panel.add_child(heading)
+
+	var description := Label.new()
+	description.text = "VIRUS WINS\nAll required host cells infected." if winning_role == "virus" else "DENDRITIC SIDE WINS\nAll viruses defeated."
+	description.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	description.add_theme_font_size_override("font_size", 18)
+	panel.add_child(description)
+
+	var leave_button := Button.new()
+	leave_button.text = "LEAVE MATCH"
+	leave_button.custom_minimum_size = Vector2(280, 56)
+	leave_button.pressed.connect(
+		func() -> void:
+			MultiplayerSession.leave_session()
+	)
+	panel.add_child(leave_button)
+
+	get_tree().paused = true

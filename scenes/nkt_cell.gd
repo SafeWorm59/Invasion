@@ -35,6 +35,8 @@ const COLOR_GRANULE := Color("#e07bf0")
 const COLOR_SCAN := Color(0.82, 0.42, 1.0, 0.85)
 const COLOR_ALERT := Color(1.0, 0.58, 0.92, 1.0)
 const COLOR_ELIMINATE := Color(0.86, 0.40, 1.0, 1.0)
+const MINION_RESTRAINT := preload("res://scenes/minion_restraint.gd")
+const RESTRAINT_SCAN_INTERVAL: float = 0.1
 
 const EFFECT_DURATION := 0.5
 const SCAN_LINE_ALPHA := 0.22
@@ -46,6 +48,8 @@ const SCAN_LINE_ALPHA := 0.22
 @export var elimination_recover: float = 0.45
 @export var body_radius: float = 26.0
 @export var max_health: int = 140
+@export var required_minions: int = 4
+@export var restraint_radius: float = 80.0
 @export var contact_disruption_dps: float = 55.0
 @export var stuck_skip_time: float = 2.2
 @export var notify_radius: float = 1250.0
@@ -58,6 +62,7 @@ const SCAN_LINE_ALPHA := 0.22
 var state: State = State.SURVEILLANCE
 var health: int = 140
 var defeated: bool = false
+var restrained: bool = false
 var death_timer: float = 0.0
 
 var registry: Node = null
@@ -97,12 +102,13 @@ var _home: Vector2 = Vector2.ZERO
 
 # NKT contact attack cooldown
 var _player_attack_timer: float = 0.0
+var _restraint_scan_timer: float = 0.0
 
 func _ready() -> void:
 	add_to_group("nkt_cells")
 
 	health = max_health
-	player = get_tree().get_first_node_in_group("player") as Node2D
+	player = MultiplayerSession.get_nearest_virus_player(global_position)
 	registry = get_tree().get_first_node_in_group("nkt_host_registry")
 
 	_home = global_position
@@ -130,6 +136,13 @@ func assign_subset(cell_ids: Array) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if (
+		MultiplayerSession.is_session_active
+		and not MultiplayerSession.is_host
+		and get_tree().current_scene != null
+		and get_tree().current_scene.is_in_group("multiplayer_arena")
+	):
+		return
 	_time += delta
 	_notify_cooldown = maxf(_notify_cooldown - delta, 0.0)
 	_effect_timer = maxf(_effect_timer - delta, 0.0)
@@ -146,7 +159,17 @@ func _physics_process(delta: float) -> void:
 		registry = get_tree().get_first_node_in_group("nkt_host_registry")
 
 	if not is_instance_valid(player):
-		player = get_tree().get_first_node_in_group("player") as Node2D
+		player = MultiplayerSession.get_nearest_virus_player(global_position)
+
+	_restraint_scan_timer -= delta
+	if _restraint_scan_timer <= 0.0:
+		_restraint_scan_timer = RESTRAINT_SCAN_INTERVAL
+		update_restraint()
+	if restrained:
+		velocity = Vector2.ZERO
+		move_and_slide()
+		_queue_render(delta)
+		return
 
 	_update_contact_disruption(delta)
 	_update_player_contact_attack(delta)
@@ -435,6 +458,9 @@ func _update_player_contact_attack(delta: float) -> void:
 	var attack_range: float = body_radius + 22.0
 
 	if global_position.distance_to(player.global_position) <= attack_range:
+		update_restraint()
+		if restrained:
+			return
 		if player.has_method("take_damage"):
 			player.take_damage(player_contact_damage)
 			_player_attack_timer = player_attack_cooldown
@@ -445,6 +471,9 @@ func _update_contact_disruption(delta: float) -> void:
 		return
 
 	if global_position.distance_to(player.global_position) <= body_radius + 22.0:
+		update_restraint()
+		if restrained:
+			return
 		var amount := maxi(1, int(round(contact_disruption_dps * delta)))
 		take_damage(amount)
 
@@ -466,7 +495,25 @@ func take_damage(amount: int) -> void:
 		_release_target()
 		remove_from_group("nkt_cells")
 		defeated_signal.emit()
-		print("[NKT] NKT cell disrupted - surveillance lost.")
+		GameManager.log_gameplay("[NKT] NKT cell disrupted - surveillance lost.")
+
+
+func update_restraint() -> void:
+	var nearby_minions: int = MINION_RESTRAINT.count_nearby_minions(
+		self, restraint_radius
+	)
+	var was_restrained := restrained
+	restrained = nearby_minions >= required_minions
+	if restrained != was_restrained:
+		GameManager.log_gameplay(
+			"[Combat] NKT cell %s; %d targeted minions."
+			,
+			["restrained" if restrained else "no longer restrained", nearby_minions]
+		)
+
+
+func is_restrained() -> bool:
+	return restrained and not defeated
 
 
 func is_alerting() -> bool:

@@ -12,10 +12,11 @@ enum State {
 const CYTOKINE_PARTICLE_SCRIPT = preload(
 	"res://scenes/cytokine_particle.gd"
 )
+const MINION_RESTRAINT := preload("res://scenes/minion_restraint.gd")
 
 const DEATH_CYTOKINE_PARTICLE_COUNT: int = 24
 const MINION_TARGET_SCAN_INTERVAL: float = 0.25
-const RESTRAINT_SCAN_INTERVAL: float = 0.25
+const RESTRAINT_SCAN_INTERVAL: float = 0.1
 
 @export var patrol_speed: float = 30.0
 @export var guard_range: float = 300.0
@@ -32,7 +33,7 @@ const RESTRAINT_SCAN_INTERVAL: float = 0.25
 @export var attack_duration: float = 0.4
 
 @export var max_health: int = 120
-@export var required_minions: int = 3
+@export var required_minions: int = 5
 @export var restraint_radius: float = 80.0
 @export var restrained_attack_damage: int = 5
 @export var restrained_attack_cooldown: float = 3.0
@@ -117,7 +118,7 @@ func _ready() -> void:
 	add_to_group("macrophages")
 
 	health = max_health
-	player = get_tree().get_first_node_in_group("player") as Node2D
+	player = MultiplayerSession.get_nearest_virus_player(global_position)
 
 	_membrane_phase = randf() * TAU
 	for i in range(5):
@@ -141,6 +142,13 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if (
+		MultiplayerSession.is_session_active
+		and not MultiplayerSession.is_host
+		and get_tree().current_scene != null
+		and get_tree().current_scene.is_in_group("multiplayer_arena")
+	):
+		return
 
 	_membrane_time += delta
 	_membrane_update_timer -= delta
@@ -167,7 +175,7 @@ func _physics_process(delta: float) -> void:
 	cooldown_timer = maxf(cooldown_timer - delta, 0.0)
 
 	if not is_instance_valid(player):
-		player = get_tree().get_first_node_in_group("player") as Node2D
+		player = MultiplayerSession.get_nearest_virus_player(global_position)
 
 	_restraint_scan_timer -= delta
 	_minion_target_scan_timer -= delta
@@ -180,6 +188,16 @@ func _physics_process(delta: float) -> void:
 
 	# Finish an attack animation before changing behavior.
 	if attack_active:
+		if restrained:
+			attack_active = false
+			attack_timer = 0.0
+			engulf_active = false
+			engulf_timer = 0.0
+			engulf_point = Vector2.ZERO
+			velocity = Vector2.ZERO
+			move_and_slide()
+			queue_redraw()
+			return
 		attack_timer += delta
 		velocity = Vector2.ZERO
 
@@ -216,17 +234,17 @@ func _physics_process(delta: float) -> void:
 			target.global_position
 		)
 
-		var effective_cooldown: float = attack_cooldown
-
 		if restrained:
-			effective_cooldown = restrained_attack_cooldown
-
-		if distance <= attack_range and cooldown_timer <= 0.0:
-			start_attack(effective_cooldown)
 			velocity = Vector2.ZERO
-		elif restrained:
-			velocity = Vector2.ZERO
+			investigating = false
+			investigation_timer = 0.0
 		else:
+			if distance <= attack_range and cooldown_timer <= 0.0:
+				start_attack(attack_cooldown)
+				velocity = Vector2.ZERO
+				move_and_slide()
+				queue_redraw()
+				return
 			var direction: Vector2 = global_position.direction_to(
 				target.global_position
 			)
@@ -254,7 +272,7 @@ func _physics_process(delta: float) -> void:
 				investigation_timer = 0.0
 				state = State.PATROL
 
-				print(
+				GameManager.log_gameplay(
 					"Investigation complete. Macrophage resumes patrol."
 				)
 
@@ -304,39 +322,25 @@ func choose_next_patrol_target() -> void:
 
 
 func update_restraint() -> void:
-	var nearby_minions: int = 0
-
-	for node in get_tree().get_nodes_in_group("minions"):
-		if not is_instance_valid(node) or not node is Node2D:
-			continue
-
-		var minion := node as Node2D
-
-		if minion.get("dying") == true:
-			continue
-		if (
-			minion.get("being_engulfed") == true
-			or minion.get("dissolved") == true
-		):
-			continue
-		if minion.get("capture_target") != self:
-			continue
-
-		var distance: float = global_position.distance_to(
-			minion.global_position
-		)
-
-		if distance <= restraint_radius:
-			if minion.get("command_mode") == 1:
-				nearby_minions += 1
+	var nearby_minions: int = MINION_RESTRAINT.count_nearby_minions(
+		self, restraint_radius
+	)
 
 	var was_restrained: bool = restrained
 	restrained = nearby_minions >= required_minions
 
 	if restrained and not was_restrained:
-		print("Macrophage restrained! Minions holding: ", nearby_minions)
+		GameManager.log_gameplay(
+			"Macrophage restrained! Minions holding: %d",
+			[nearby_minions]
+		)
+		attack_active = false
+		attack_timer = 0.0
+		engulf_active = false
+		engulf_timer = 0.0
+		engulf_point = Vector2.ZERO
 	elif was_restrained and not restrained:
-		print("Macrophage broke free!")
+		GameManager.log_gameplay("Macrophage broke free!")
 
 	if not restrained:
 		player_assisting = false
@@ -360,7 +364,7 @@ func update_player_assistance() -> void:
 
 	if distance > player_join_range:
 		player_assisting = false
-		print("Player left the team attack.")
+		GameManager.log_gameplay("Player left the team attack.")
 
 
 func is_restrained() -> bool:
@@ -385,7 +389,7 @@ func set_player_assisting(enabled: bool) -> void:
 
 	if enabled and can_player_join():
 		player_assisting = true
-		print("Player joined the team attack!")
+		GameManager.log_gameplay("Player joined the team attack!")
 	else:
 		player_assisting = false
 
@@ -409,8 +413,10 @@ func take_damage(amount: int) -> void:
 	has_taken_damage = true
 	health = max(health - amount, 0)
 
-	if OS.is_debug_build():
-		print("Macrophage health: %d / %d" % [health, max_health])
+	GameManager.log_gameplay(
+		"Macrophage health: %d / %d",
+		[health, max_health]
+	)
 	queue_redraw()
 
 	if health <= 0:
@@ -428,8 +434,7 @@ func take_damage(amount: int) -> void:
 
 		remove_from_group("immune_cells")
 
-		if OS.is_debug_build():
-			print("Macrophage defeated!")
+		GameManager.log_gameplay("Macrophage defeated!")
 
 
 func find_nearest_target() -> Node2D:
@@ -497,6 +502,9 @@ func _is_valid_minion_target(candidate: Node2D) -> bool:
 
 
 func start_attack(cooldown: float = -1.0) -> void:
+	update_restraint()
+	if restrained:
+		return
 	if not is_instance_valid(target):
 		return
 
@@ -515,6 +523,7 @@ func start_attack(cooldown: float = -1.0) -> void:
 
 
 func perform_attack() -> void:
+	update_restraint()
 	if not is_instance_valid(target):
 		return
 
@@ -545,16 +554,19 @@ func perform_attack() -> void:
 		# Track player hits: macrophage takes 2 hits to kill the player.
 		if attacked_target == player:
 			_player_hit_count += 1
-			print("Macrophage hit player! Hit count: %d / %d" % [_player_hit_count, _player_hit_max])
+			GameManager.log_gameplay(
+				"Macrophage hit player! Hit count: %d / %d",
+				[_player_hit_count, _player_hit_max]
+			)
 
 			if _player_hit_count >= _player_hit_max:
 				# Player defeated after 2 hits.
 				player.take_damage(int(player.get("health")))
 				_player_hit_count = 0  # Reset for next encounter
-				print("Player defeated by macrophage!")
+				GameManager.log_gameplay("Player defeated by macrophage!")
 			else:
 				notify_minions_of_player_attack()
-				print("Macrophage attacked the player!")
+				GameManager.log_gameplay("Macrophage attacked the player!")
 
 
 # Consumes a target in a single action. The target dies immediately: its
@@ -597,12 +609,13 @@ func _consume_target(node: Node2D) -> void:
 			if is_instance_valid(capture_target)
 			else "none"
 		)
-		print(
+		GameManager.log_gameplay(
 			"[Combat] %s engulfed minion %s (capture target: %s)."
-			% [name, node.name, capture_target_name]
+			,
+			[name, node.name, capture_target_name]
 		)
 	else:
-		print("Macrophage engulfed a target instantly!")
+		GameManager.log_gameplay("Macrophage engulfed a target instantly!")
 
 
 func notify_minions_of_player_attack() -> void:
@@ -613,20 +626,34 @@ func notify_minions_of_player_attack() -> void:
 		if not is_instance_valid(minion):
 			continue
 
+		if (
+			MultiplayerSession.is_session_active
+			and minion.get("player") != player
+		):
+			continue
+
 		if minion.has_method("respond_to_player_attack"):
 			minion.respond_to_player_attack(self)
 			notified_count += 1
 
-	print(
-		"Player under attack! %d minions responding!"
-		% notified_count
+	GameManager.log_gameplay(
+		"Player under attack! %d minions responding!",
+		[notified_count]
 	)
 
 
 func receive_chemical_alert(
 	location: Vector2,
-	spread_recruitment: bool = true
+	spread_recruitment: bool = true,
+	shared_alerted_ids: Variant = null
 ) -> void:
+	var alerted_ids: Dictionary = (
+		shared_alerted_ids if shared_alerted_ids is Dictionary else {}
+	)
+	var self_id := get_instance_id()
+	if alerted_ids.has(self_id):
+		return
+	alerted_ids[self_id] = true
 	if defeated or restrained:
 		return
 
@@ -648,6 +675,9 @@ func receive_chemical_alert(
 
 			if cell.get("defeated") == true:
 				continue
+			var cell_id := cell.get_instance_id()
+			if alerted_ids.has(cell_id):
+				continue
 
 			var distance: float = global_position.distance_to(
 				cell.global_position
@@ -655,9 +685,13 @@ func receive_chemical_alert(
 
 			if distance <= cytokine_recruitment_radius:
 				if cell.has_method("receive_chemical_alert"):
-					cell.receive_chemical_alert(location, false)
+					cell.receive_chemical_alert(
+						location,
+						false,
+						alerted_ids
+					)
 
-	print("Macrophage received a chemical alert!")
+	GameManager.log_gameplay("Macrophage received a chemical alert!")
 
 
 func _draw() -> void:
@@ -877,13 +911,14 @@ func release_death_chemical_alert(
 	if main_scene == null:
 		return
 
+	var alerted_ids: Dictionary = {}
 	for i in range(DEATH_CYTOKINE_PARTICLE_COUNT):
 		var particle := CYTOKINE_PARTICLE_SCRIPT.new() as Node2D
 
 		main_scene.add_child(particle)
-		particle.setup(origin)
+		particle.setup(origin, alerted_ids)
 
-	print(
-		"Fallen macrophage released %d chemical signaling particles!"
-		% DEATH_CYTOKINE_PARTICLE_COUNT
+	GameManager.log_gameplay(
+		"Fallen macrophage released %d chemical signaling particles!",
+		[DEATH_CYTOKINE_PARTICLE_COUNT]
 	)

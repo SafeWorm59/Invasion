@@ -15,10 +15,10 @@ const WASD_MOVEMENT_BINDINGS: Dictionary = {
 }
 const DEFAULT_CONTROL_LAYOUT: Dictionary = {
 	"joystick": {"position": Vector2(0.10, 0.80), "scale": 1.0, "opacity": 0.78},
-	"infect": {"position": Vector2(0.90, 0.80), "scale": 1.0, "opacity": 0.85},
-	"follow": {"position": Vector2(0.72, 0.60), "scale": 1.0, "opacity": 0.88},
-	"capture": {"position": Vector2(0.72, 0.76), "scale": 1.0, "opacity": 0.88},
-	"defend": {"position": Vector2(0.72, 0.92), "scale": 1.0, "opacity": 0.88},
+	"infect": {"position": Vector2(0.90, 0.88), "scale": 1.0, "opacity": 0.85},
+	"follow": {"position": Vector2(0.72, 0.72), "scale": 1.0, "opacity": 0.88},
+	"capture": {"position": Vector2(0.82, 0.72), "scale": 1.0, "opacity": 0.88},
+	"defend": {"position": Vector2(0.72, 0.88), "scale": 1.0, "opacity": 0.88},
 }
 const DEFAULT_HIGHEST_UNLOCKED_LEVEL: int = 1
 const MAX_LEVEL_ID: int = 5
@@ -34,12 +34,20 @@ var levels: Array[Dictionary] = [
 var highest_unlocked_level: int = DEFAULT_HIGHEST_UNLOCKED_LEVEL
 var completed_tutorial_levels: Dictionary = {}
 var master_volume: float = 1.0
-var music_volume: float = 0.8
+var music_volume: float = 0.4
 var sfx_volume: float = 0.8
 var is_fullscreen: bool = false
 var mobile_controls_preview_on_desktop: bool = false
+@export var gameplay_logging_enabled: bool = false
 var mobile_control_layout: Dictionary = DEFAULT_CONTROL_LAYOUT.duplicate(true)
+var player_name: String = "Player"
 var _completion_dialog: AcceptDialog = null
+
+
+func log_gameplay(template: String, values: Array = []) -> void:
+	if not gameplay_logging_enabled:
+		return
+	print(template % values if not values.is_empty() else template)
 
 
 func _ready() -> void:
@@ -49,6 +57,10 @@ func _ready() -> void:
 	load_settings()
 	load_mobile_control_layout()
 	load_progress()
+	if OS.has_feature("mobile"):
+		apply_display_settings()
+
+
 
 
 func ensure_wasd_movement_bindings() -> void:
@@ -90,6 +102,31 @@ func save_mobile_control_layout(layout: Dictionary) -> bool:
 
 func reset_mobile_control_layout() -> Dictionary:
 	return DEFAULT_CONTROL_LAYOUT.duplicate(true)
+
+
+func validate_player_name(value: String) -> String:
+	var cleaned := value.strip_edges()
+	var sanitized := ""
+	for character in cleaned:
+		var code := character.unicode_at(0)
+		if code >= 32 and code != 127:
+			sanitized += character
+	sanitized = sanitized.strip_edges()
+	if sanitized.is_empty():
+		return "Player"
+	if sanitized.length() > 16:
+		sanitized = sanitized.substr(0, 16).strip_edges()
+		if sanitized.is_empty():
+			return "Player"
+	return sanitized
+
+
+func set_player_name(value: String) -> void:
+	var validated := validate_player_name(value)
+	if player_name == validated:
+		return
+	player_name = validated
+	save_settings()
 
 
 func load_mobile_control_layout() -> void:
@@ -281,12 +318,15 @@ func load_level(id: int) -> bool:
 		push_error("GameManager: Level ID %d not found in registry." % id)
 		return false
 	if lvl.locked or lvl.scene_path == "":
-		print("GameManager: Level %d is locked or coming soon." % id)
+		log_gameplay("GameManager: Level %d is locked or coming soon.", [id])
 		return false
 	if not ResourceLoader.exists(lvl.scene_path):
 		push_error("GameManager: Scene file '%s' does not exist." % lvl.scene_path)
 		return false
-	print("GameManager: Loading level %d: %s (%s)..." % [id, lvl.name, lvl.scene_path])
+	log_gameplay(
+		"GameManager: Loading level %d: %s (%s)...",
+		[id, lvl.name, lvl.scene_path]
+	)
 	var err := get_tree().change_scene_to_file(lvl.scene_path)
 	if err != OK:
 		push_error("GameManager: Failed to change scene to '%s', error: %d" % [lvl.scene_path, err])
@@ -491,15 +531,24 @@ func apply_audio_settings() -> void:
 	var master_idx := AudioServer.get_bus_index("Master")
 	if master_idx != -1:
 		AudioServer.set_bus_mute(master_idx, master_volume <= 0.001)
-		AudioServer.set_bus_volume_db(master_idx, linear_to_db(master_volume))
+		AudioServer.set_bus_volume_db(
+			master_idx,
+			linear_to_db(master_volume) if master_volume > 0.001 else -80.0
+		)
 	var music_idx := AudioServer.get_bus_index("Music")
 	if music_idx != -1:
 		AudioServer.set_bus_mute(music_idx, music_volume <= 0.001)
-		AudioServer.set_bus_volume_db(music_idx, linear_to_db(music_volume))
+		AudioServer.set_bus_volume_db(
+			music_idx,
+			linear_to_db(music_volume) if music_volume > 0.001 else -80.0
+		)
 	var sfx_idx := AudioServer.get_bus_index("SFX")
 	if sfx_idx != -1:
 		AudioServer.set_bus_mute(sfx_idx, sfx_volume <= 0.001)
-		AudioServer.set_bus_volume_db(sfx_idx, linear_to_db(sfx_volume))
+		AudioServer.set_bus_volume_db(
+			sfx_idx,
+			linear_to_db(sfx_volume) if sfx_volume > 0.001 else -80.0
+		)
 	settings_changed.emit()
 
 
@@ -507,7 +556,10 @@ func apply_display_settings() -> void:
 	if is_fullscreen:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	else:
-		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+		if OS.has_feature("mobile"):
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+		else:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 	settings_changed.emit()
 
 
@@ -518,11 +570,12 @@ func save_settings() -> void:
 	config.set_value("audio", "sfx_volume", sfx_volume)
 	config.set_value("display", "fullscreen", is_fullscreen)
 	config.set_value("display", "mobile_controls_preview_on_desktop", mobile_controls_preview_on_desktop)
+	config.set_value("player", "display_name", player_name)
 	var err := config.save(SETTINGS_FILE_PATH)
 	if err != OK:
 		push_error("GameManager: Failed to save settings to '%s', error: %d" % [SETTINGS_FILE_PATH, err])
 	else:
-		print("GameManager: Settings saved successfully to '%s'." % SETTINGS_FILE_PATH)
+		log_gameplay("GameManager: Settings saved successfully to '%s'.", [SETTINGS_FILE_PATH])
 
 
 func load_settings() -> void:
@@ -530,12 +583,21 @@ func load_settings() -> void:
 	var err := config.load(SETTINGS_FILE_PATH)
 	if err == OK:
 		master_volume = config.get_value("audio", "master_volume", 1.0)
-		music_volume = config.get_value("audio", "music_volume", 0.8)
+		music_volume = config.get_value("audio", "music_volume", 0.4)
 		sfx_volume = config.get_value("audio", "sfx_volume", 0.8)
 		is_fullscreen = config.get_value("display", "fullscreen", false)
 		mobile_controls_preview_on_desktop = config.get_value("display", "mobile_controls_preview_on_desktop", false)
-		print("GameManager: Settings loaded from '%s'." % SETTINGS_FILE_PATH)
+		player_name = validate_player_name(
+			String(config.get_value("player", "display_name", "Player"))
+		)
+		log_gameplay("GameManager: Settings loaded from '%s'.", [SETTINGS_FILE_PATH])
 	else:
-		print("GameManager: No existing settings file, using defaults.")
+		player_name = "Player"
+		log_gameplay("GameManager: No existing settings file, using defaults.")
 	apply_audio_settings()
 	apply_display_settings()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN and OS.has_feature("mobile"):
+		apply_display_settings()

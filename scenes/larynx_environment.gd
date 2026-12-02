@@ -21,9 +21,9 @@ func _ready() -> void:
 		_player.global_position = Map.spawn_point()
 	_configure_camera()
 	_configure_hud()
-	print(
-		"[Larynx] Level 3 ready - %d chambers, %d passages, %d folds, %.0f px main route (%.1f s)."
-		% [
+	GameManager.log_gameplay(
+		"[Larynx] Level 3 ready - %d chambers, %d passages, %d folds, %.0f px main route (%.1f s).",
+		[
 			Map.chamber_count(), Map.corridor_count(), Map.barrier_count(),
 			Map.route_length(), Map.route_seconds(),
 		]
@@ -70,13 +70,19 @@ func _report(p: Vector2) -> void:
 	var region := Map.region_at(p)
 	if region != _region:
 		_region = region
-		print("[Larynx] Entered region: ", Map.region_name(region))
+		GameManager.log_gameplay(
+			"[Larynx] Entered region: %s",
+			[Map.region_name(region)]
+		)
 	var chamber := Map.nearest_chamber(p)
 	if chamber != _chamber:
 		_chamber = chamber
-		print(
-			"[Larynx] Entered chamber: ", Map.chamber_name(chamber),
-			" (", Map.region_name(Map.chamber_region(chamber)), ")"
+		GameManager.log_gameplay(
+			"[Larynx] Entered chamber: %s (%s)",
+			[
+				Map.chamber_name(chamber),
+				Map.region_name(Map.chamber_region(chamber)),
+			]
 		)
 
 
@@ -149,7 +155,7 @@ func open_save_confirmation() -> void:
 
 func _on_save_exit_pressed() -> void:
 	_close_dialog()
-	print("Game: Saving progress before returning to main menu")
+	GameManager.log_gameplay("Game: Saving progress before returning to main menu")
 	transition_to_main_menu()
 
 

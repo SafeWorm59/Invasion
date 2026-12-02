@@ -26,9 +26,9 @@ func _ready() -> void:
 		_player.global_position = Map.spawn_point()
 	_configure_camera()
 	_configure_hud()
-	print(
-		"[Pharynx] Level 2 ready - %d chambers, %d passages, %d folds, %.0f px main route (%.1f s), %.0f px side routes (%.1f s)."
-		% [
+	GameManager.log_gameplay(
+		"[Pharynx] Level 2 ready - %d chambers, %d passages, %d folds, %.0f px main route (%.1f s), %.0f px side routes (%.1f s).",
+		[
 			Map.chamber_count(), Map.corridor_count(), Map.barrier_count(),
 			Map.route_length(), Map.route_seconds(),
 			Map.branch_length(), Map.branch_length() / Map.PLAYER_SPEED,
@@ -77,13 +77,19 @@ func _report(p: Vector2) -> void:
 	var region := Map.region_at(p)
 	if region != _region:
 		_region = region
-		print("[Pharynx] Entered region: ", Map.region_name(region))
+		GameManager.log_gameplay(
+			"[Pharynx] Entered region: %s",
+			[Map.region_name(region)]
+		)
 	var chamber := Map.nearest_chamber(p)
 	if chamber != _chamber:
 		_chamber = chamber
-		print(
-			"[Pharynx] Entered chamber: ", Map.chamber_name(chamber),
-			" (", Map.region_name(Map.chamber_region(chamber)), ")"
+		GameManager.log_gameplay(
+			"[Pharynx] Entered chamber: %s (%s)",
+			[
+				Map.chamber_name(chamber),
+				Map.region_name(Map.chamber_region(chamber)),
+			]
 		)
 
 

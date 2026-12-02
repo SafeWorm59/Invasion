@@ -11,8 +11,10 @@ enum State {
 const CYTOKINE_PARTICLE_SCRIPT = preload(
 	"res://scenes/cytokine_particle.gd"
 )
+const MINION_RESTRAINT := preload("res://scenes/minion_restraint.gd")
 
 const DEATH_CYTOKINE_PARTICLE_COUNT: int = 24
+const MINION_TARGET_SCAN_INTERVAL: float = 0.25
 
 @export var patrol_speed: float = 55.0
 @export var chase_speed: float = 100.0
@@ -76,10 +78,10 @@ var has_taken_damage: bool = false
 var health_bar_width: float = 54.0
 var health_bar_height: float = 7.0
 
-# Keep target selection on its existing two-second scan cadence.
-var _minion_scan_timer: float = 2.0
+var _minion_scan_timer: float = 0.0
+var _cached_minion_target: Node2D = null
 var _restraint_scan_timer: float = 0.0
-var _restraint_scan_interval: float = 2.0
+var _restraint_scan_interval: float = 0.1
 
 
 func _ready() -> void:
@@ -87,7 +89,7 @@ func _ready() -> void:
 	add_to_group("neutrophils")
 
 	health = max_health
-	player = get_tree().get_first_node_in_group("player") as Node2D
+	player = MultiplayerSession.get_nearest_virus_player(global_position)
 
 	patrol_origin = global_position
 	choose_next_patrol_target()
@@ -101,6 +103,13 @@ func set_restraint_scan_interval(interval: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if (
+		MultiplayerSession.is_session_active
+		and not MultiplayerSession.is_host
+		and get_tree().current_scene != null
+		and get_tree().current_scene.is_in_group("multiplayer_arena")
+	):
+		return
 
 	if pending_chemical_alert:
 		pending_alert_timer -= delta
@@ -120,12 +129,10 @@ func _physics_process(delta: float) -> void:
 	cooldown_timer = maxf(cooldown_timer - delta, 0.0)
 
 	if not is_instance_valid(player):
-		player = get_tree().get_first_node_in_group("player") as Node2D
+		player = MultiplayerSession.get_nearest_virus_player(global_position)
 
-	# Keep restraint checks responsive without changing target-scan cadence.
-	_minion_scan_timer -= delta
-	if _minion_scan_timer <= 0.0:
-		_minion_scan_timer = 2.0
+	_minion_scan_timer = maxf(_minion_scan_timer - delta, 0.0)
+	_refresh_minion_target_cache()
 
 	_restraint_scan_timer -= delta
 	if _restraint_scan_timer <= 0.0:
@@ -136,6 +143,13 @@ func _physics_process(delta: float) -> void:
 
 	# Finish an attack animation before changing behavior.
 	if attack_active:
+		if restrained:
+			attack_active = false
+			attack_timer = 0.0
+			velocity = Vector2.ZERO
+			move_and_slide()
+			queue_redraw()
+			return
 		attack_timer += delta
 		velocity = Vector2.ZERO
 
@@ -157,17 +171,17 @@ func _physics_process(delta: float) -> void:
 			target.global_position
 		)
 
-		var effective_cooldown: float = attack_cooldown
-
 		if restrained:
-			effective_cooldown = restrained_attack_cooldown
-
-		if distance <= attack_range and cooldown_timer <= 0.0:
-			start_attack(effective_cooldown)
 			velocity = Vector2.ZERO
-		elif restrained:
-			velocity = Vector2.ZERO
+			investigating = false
+			investigation_timer = 0.0
 		else:
+			if distance <= attack_range and cooldown_timer <= 0.0:
+				start_attack(attack_cooldown)
+				velocity = Vector2.ZERO
+				move_and_slide()
+				queue_redraw()
+				return
 			var direction: Vector2 = global_position.direction_to(
 				target.global_position
 			)
@@ -195,7 +209,7 @@ func _physics_process(delta: float) -> void:
 				investigation_timer = 0.0
 				state = State.PATROL
 
-				print(
+				GameManager.log_gameplay(
 					"Investigation complete. Neutrophil resumes patrol."
 				)
 
@@ -245,45 +259,24 @@ func choose_next_patrol_target() -> void:
 
 
 func update_restraint() -> void:
-	var nearby_minions: int = 0
-
-	for node in get_tree().get_nodes_in_group("minions"):
-		if not is_instance_valid(node) or not node is Node2D:
-			continue
-
-		var minion := node as Node2D
-
-		if minion.get("dying") == true:
-			continue
-		if (
-			minion.get("being_engulfed") == true
-			or minion.get("dissolved") == true
-		):
-			continue
-		if minion.get("capture_target") != self:
-			continue
-
-		var distance: float = global_position.distance_to(
-			minion.global_position
-		)
-
-		if distance <= restraint_radius:
-			if minion.get("command_mode") == 1:
-				nearby_minions += 1
+	var nearby_minions: int = MINION_RESTRAINT.count_nearby_minions(
+		self, restraint_radius
+	)
 
 	var was_restrained: bool = restrained
 	restrained = nearby_minions >= required_minions
 
 	if restrained and not was_restrained:
-		if OS.is_debug_build():
-			print(
-				"[Combat] %s restrained by %d targeted minions."
-				% [name, nearby_minions]
-			)
+		GameManager.log_gameplay(
+			"[Combat] %s restrained by %d targeted minions.",
+			[name, nearby_minions]
+		)
 		queue_redraw()
 	elif was_restrained and not restrained:
-		if OS.is_debug_build():
-			print("[Combat] %s no longer restrained." % name)
+		GameManager.log_gameplay(
+			"[Combat] %s no longer restrained.",
+			[name]
+		)
 		queue_redraw()
 
 	if not restrained:
@@ -308,7 +301,7 @@ func update_player_assistance() -> void:
 
 	if distance > player_join_range:
 		player_assisting = false
-		print("Player left the team attack.")
+		GameManager.log_gameplay("Player left the team attack.")
 
 
 func is_restrained() -> bool:
@@ -333,7 +326,7 @@ func set_player_assisting(enabled: bool) -> void:
 
 	if enabled and can_player_join():
 		player_assisting = true
-		print("Player joined the team attack!")
+		GameManager.log_gameplay("Player joined the team attack!")
 	else:
 		player_assisting = false
 
@@ -357,16 +350,17 @@ func take_damage(amount: int) -> void:
 	has_taken_damage = true
 	health = max(health - amount, 0)
 
-	if OS.is_debug_build():
-		print("[Combat] %s HP: %d/%d (-%d)." % [name, health, max_health, amount])
+	GameManager.log_gameplay(
+		"[Combat] %s HP: %d/%d (-%d).",
+		[name, health, max_health, amount]
+	)
 	queue_redraw()
 
 	if health <= 0:
 		var death_position: Vector2 = global_position
 
 		defeated = true
-		if OS.is_debug_build():
-			print("[Combat] %s confirmed defeated." % name)
+		GameManager.log_gameplay("[Combat] %s confirmed defeated.", [name])
 		defeated_signal.emit()
 		restrained = false
 		player_assisting = false
@@ -380,6 +374,7 @@ func take_damage(amount: int) -> void:
 
 
 func find_nearest_target() -> Node2D:
+	_refresh_minion_target_cache()
 	var nearest: Node2D = null
 	var nearest_distance: float = detection_range
 
@@ -392,37 +387,61 @@ func find_nearest_target() -> Node2D:
 			nearest_distance = distance
 			nearest = player
 
-	# Hostile minions - only scan every ~2 s (throttled via _minion_scan_timer).
-	# When the timer hasn't expired, return the previously found target to
-	# avoid scanning the entire minion group every physics frame.
-	if _minion_scan_timer > 1.5:
-		# Return cached target if available; if not, still scan once to populate it.
-		if target != null and is_instance_valid(target):
-			return target
-		# Fall through to scan below so the cache gets populated.
+	if _is_valid_minion_target(_cached_minion_target):
+		var minion_distance := global_position.distance_to(
+			_cached_minion_target.global_position
+		)
+		if minion_distance < nearest_distance:
+			nearest_distance = minion_distance
+			nearest = _cached_minion_target
 
-	var minion_group = get_tree().get_nodes_in_group("minions")
-	for node in minion_group:
+	return nearest
+
+
+func _refresh_minion_target_cache() -> void:
+	if _minion_scan_timer > 0.0:
+		if _cached_minion_target == null:
+			return
+		if _is_valid_minion_target(_cached_minion_target):
+			return
+
+	_cached_minion_target = null
+	for node in get_tree().get_nodes_in_group("minions"):
 		if not is_instance_valid(node) or not node is Node2D:
 			continue
 
 		var minion := node as Node2D
-
-		if minion.get("dying") == true:
+		if not _is_valid_minion_target(minion):
 			continue
 
 		var distance: float = global_position.distance_to(
 			minion.global_position
 		)
 
-		if distance < nearest_distance:
-			nearest_distance = distance
-			nearest = minion
+		if distance <= detection_range and (
+			not is_instance_valid(_cached_minion_target)
+			or distance
+				< global_position.distance_to(
+					_cached_minion_target.global_position
+				)
+		):
+			_cached_minion_target = minion
 
-	return nearest
+	_minion_scan_timer = MINION_TARGET_SCAN_INTERVAL
+
+
+func _is_valid_minion_target(candidate: Node2D) -> bool:
+	return (
+		is_instance_valid(candidate)
+		and candidate.is_in_group("minions")
+		and candidate.get("dying") != true
+	)
 
 
 func start_attack(cooldown: float = -1.0) -> void:
+	update_restraint()
+	if restrained:
+		return
 	if not is_instance_valid(target):
 		return
 
@@ -441,6 +460,7 @@ func start_attack(cooldown: float = -1.0) -> void:
 
 
 func perform_attack() -> void:
+	update_restraint()
 	if not is_instance_valid(target):
 		return
 
@@ -472,9 +492,9 @@ func perform_attack() -> void:
 			and attacked_target.has_method("start_engulf_animation")
 		):
 			attacked_target.start_engulf_animation(self)
-			print("Neutrophil engulfed a defeated viral minion!")
+			GameManager.log_gameplay("Neutrophil engulfed a defeated viral minion!")
 		elif previous_health > 0:
-			print("Neutrophil attacked a viral minion!")
+			GameManager.log_gameplay("Neutrophil attacked a viral minion!")
 
 		return
 
@@ -493,7 +513,7 @@ func perform_attack() -> void:
 
 			if current_player_health < previous_player_health:
 				notify_minions_of_player_attack()
-				print("Neutrophil attacked the player!")
+				GameManager.log_gameplay("Neutrophil attacked the player!")
 
 
 func notify_minions_of_player_attack() -> void:
@@ -504,20 +524,34 @@ func notify_minions_of_player_attack() -> void:
 		if not is_instance_valid(minion):
 			continue
 
+		if (
+			MultiplayerSession.is_session_active
+			and minion.get("player") != player
+		):
+			continue
+
 		if minion.has_method("respond_to_player_attack"):
 			minion.respond_to_player_attack(self)
 			notified_count += 1
 
-	print(
-		"Player under attack! %d minions responding!"
-		% notified_count
+	GameManager.log_gameplay(
+		"Player under attack! %d minions responding!",
+		[notified_count]
 	)
 
 
 func receive_chemical_alert(
 	location: Vector2,
-	spread_recruitment: bool = true
+	spread_recruitment: bool = true,
+	shared_alerted_ids: Variant = null
 ) -> void:
+	var alerted_ids: Dictionary = (
+		shared_alerted_ids if shared_alerted_ids is Dictionary else {}
+	)
+	var self_id := get_instance_id()
+	if alerted_ids.has(self_id):
+		return
+	alerted_ids[self_id] = true
 	if defeated or restrained:
 		return
 
@@ -539,6 +573,9 @@ func receive_chemical_alert(
 
 			if cell.get("defeated") == true:
 				continue
+			var cell_id := cell.get_instance_id()
+			if alerted_ids.has(cell_id):
+				continue
 
 			var distance: float = global_position.distance_to(
 				cell.global_position
@@ -546,9 +583,13 @@ func receive_chemical_alert(
 
 			if distance <= cytokine_recruitment_radius:
 				if cell.has_method("receive_chemical_alert"):
-					cell.receive_chemical_alert(location, false)
+					cell.receive_chemical_alert(
+						location,
+						false,
+						alerted_ids
+					)
 
-	print("Neutrophil received a chemical alert!")
+	GameManager.log_gameplay("Neutrophil received a chemical alert!")
 
 
 func _draw() -> void:
@@ -673,13 +714,14 @@ func release_death_chemical_alert(
 	if main_scene == null:
 		return
 
+	var alerted_ids: Dictionary = {}
 	for i in range(DEATH_CYTOKINE_PARTICLE_COUNT):
 		var particle := CYTOKINE_PARTICLE_SCRIPT.new() as Node2D
 
 		main_scene.add_child(particle)
-		particle.setup(origin)
+		particle.setup(origin, alerted_ids)
 
-	print(
-		"Fallen neutrophil released %d chemical signaling particles!"
-		% DEATH_CYTOKINE_PARTICLE_COUNT
+	GameManager.log_gameplay(
+		"Fallen neutrophil released %d chemical signaling particles!",
+		[DEATH_CYTOKINE_PARTICLE_COUNT]
 	)

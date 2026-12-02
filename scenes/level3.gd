@@ -42,7 +42,7 @@ func _ready() -> void:
 	# Update objective display
 	update_objective_display()
 
-	print("Level 3 objective: Infect all host cells throughout the larynx.")
+	GameManager.log_gameplay("Level 3 objective: Infect all host cells throughout the larynx.")
 
 	# Connect defeat signals
 	connect_defeat_signals()
@@ -59,7 +59,7 @@ func set_exit_locked(locked: bool) -> void:
 func _update_exit_visual() -> void:
 	# Simple visual update for exit lock state
 	if exit_locked:
-		print("Exit is locked. Infect all host cells to unlock.")
+		GameManager.log_gameplay("Exit is locked. Infect all host cells to unlock.")
 	pass
 
 
@@ -81,9 +81,15 @@ func initialize_entity_counts() -> void:
 	var dendritic_cells := get_tree().get_nodes_in_group("dendritic_cells")
 	total_dendritic_cells = dendritic_cells.size()
 
-	print("Level 3 entity counts: %d host cells, %d neutrophils, %d macrophages, %d dendritic cells" % [
-		total_host_cells, total_neutrophils, total_macrophages, total_dendritic_cells
-	])
+	GameManager.log_gameplay(
+		"Level 3 entity counts: %d host cells, %d neutrophils, %d macrophages, %d dendritic cells",
+		[
+			total_host_cells,
+			total_neutrophils,
+			total_macrophages,
+			total_dendritic_cells,
+		]
+	)
 
 
 func connect_defeat_signals() -> void:
@@ -112,7 +118,7 @@ func _on_neutrophil_defeated() -> void:
 	update_objective_display()
 
 	if defeated_neutrophils >= total_neutrophils:
-		print("Neutrophils all defeated!")
+		GameManager.log_gameplay("Neutrophils all defeated!")
 
 	# Check if exit can be unlocked (based on host cell infection, not neutrophil count)
 	check_exit_unlock()
@@ -132,14 +138,14 @@ func check_exit_unlock() -> void:
 	"""Check if exit should be unlocked based on host cell infection."""
 	if infected_host_cells >= total_host_cells:
 		unlock_exit()
-		print("Exit unlocked: all host cells infected!")
+		GameManager.log_gameplay("Exit unlocked: all host cells infected!")
 
 
 func unlock_exit() -> void:
 	exit_locked = false
 	_update_exit_visual()
 	update_objective_display()
-	print("Exit unlocked! Reach the exit to complete the level.")
+	GameManager.log_gameplay("Exit unlocked! Reach the exit to complete the level.")
 
 
 func update_objective_display() -> void:
@@ -263,7 +269,7 @@ func _on_save_exit_pressed() -> void:
 	remove_child(_dialog_instance)
 	_dialog_instance.free()
 	_dialog_instance = null
-	print("Game: Saving progress before returning to main menu")
+	GameManager.log_gameplay("Game: Saving progress before returning to main menu")
 	transition_to_main_menu()
 
 func _on_exit_without_save_pressed() -> void:

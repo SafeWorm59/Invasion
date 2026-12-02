@@ -4,6 +4,7 @@ extends Control
 const UISafeArea := preload("res://scripts/ui_safe_area.gd")
 
 signal continue_requested
+signal back_requested
 signal skip_requested
 
 var _dim: ColorRect
@@ -12,6 +13,7 @@ var _progress_label: Label
 var _title_label: Label
 var _body_label: Label
 var _hint_label: Label
+var _back_button: Button
 var _continue_button: Button
 var _skip_button: Button
 var _highlight_target: Node2D
@@ -87,24 +89,36 @@ func _build_ui() -> void:
 	_hint_label.add_theme_color_override("font_color", Color("#ffd179"))
 	layout.add_child(_hint_label)
 
-	var actions := HBoxContainer.new()
-	actions.add_theme_constant_override("separation", 10)
+	var actions := VBoxContainer.new()
+	actions.add_theme_constant_override("separation", 8)
 	layout.add_child(actions)
+
+	var navigation := HBoxContainer.new()
+	navigation.add_theme_constant_override("separation", 10)
+	actions.add_child(navigation)
+
+	_back_button = Button.new()
+	_back_button.text = "BACK"
+	_back_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_back_button.custom_minimum_size.y = 48.0
+	UIThemeHelper.style_button(_back_button, false)
+	_back_button.pressed.connect(func(): back_requested.emit())
+	navigation.add_child(_back_button)
 
 	_continue_button = Button.new()
 	_continue_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_continue_button.custom_minimum_size.y = 48.0
 	UIThemeHelper.style_button(_continue_button, true)
 	_continue_button.pressed.connect(func(): continue_requested.emit())
-	actions.add_child(_continue_button)
+	navigation.add_child(_continue_button)
 
 	_skip_button = Button.new()
 	_skip_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_skip_button.custom_minimum_size.y = 48.0
 	_skip_button.text = "SKIP TUTORIAL"
 	UIThemeHelper.style_button(_skip_button, false)
-	_skip_button.pressed.connect(func(): skip_requested.emit())
 	actions.add_child(_skip_button)
+	_skip_button.pressed.connect(func(): skip_requested.emit())
 
 
 func present_step(
@@ -136,6 +150,9 @@ func present_step(
 	_continue_button.text = String(step.get("button", "NEXT"))
 	_continue_button.disabled = not bool(step.get("enabled", true))
 	_continue_button.visible = bool(step.get("show_continue", true))
+	_back_button.disabled = step_number <= 1
+	_back_button.visible = true
+	_skip_button.visible = true
 	_layout_panel()
 	queue_redraw()
 
@@ -160,6 +177,9 @@ func present_waiting_for_exit(
 	_hint_label.text = ""
 	_hint_label.visible = false
 	_continue_button.visible = false
+	_back_button.visible = true
+	_back_button.disabled = false
+	_skip_button.visible = true
 	_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_layout_panel()
 	queue_redraw()
@@ -220,6 +240,7 @@ func _update_highlight() -> void:
 		center - Vector2.ONE * _highlight_radius,
 		Vector2.ONE * _highlight_radius * 2.0
 	)
+	_layout_panel()
 
 
 func _target_radius(target: Node2D) -> float:
@@ -299,7 +320,55 @@ func _layout_panel() -> void:
 		maxf(180.0, safe_rect.size.y - 24.0)
 	)
 	_panel.size = Vector2(panel_width, panel_height)
-	_panel.position = Vector2(
+	var desired := Vector2(
 		safe_rect.get_center().x - panel_width * 0.5,
 		safe_rect.position.y + 12.0
 	)
+
+	if _highlight_rect.size != Vector2.ZERO:
+		var spacing := 16.0
+		var candidates: Array[Rect2] = [
+			Rect2(desired, _panel.size),
+			Rect2(
+				Vector2(safe_rect.get_center().x - panel_width * 0.5,
+					safe_rect.end.y - panel_height - 12.0),
+				_panel.size
+			),
+			Rect2(
+				Vector2(safe_rect.position.x + 12.0,
+					safe_rect.get_center().y - panel_height * 0.5),
+				_panel.size
+			),
+			Rect2(
+				Vector2(safe_rect.end.x - panel_width - 12.0,
+					safe_rect.get_center().y - panel_height * 0.5),
+				_panel.size
+			),
+		]
+		var best := candidates[0]
+		var best_overlap := _panel_highlight_overlap(best, spacing)
+		for candidate in candidates:
+			candidate.position = Vector2(
+				clampf(candidate.position.x, safe_rect.position.x + 12.0, safe_rect.end.x - candidate.size.x - 12.0),
+				clampf(candidate.position.y, safe_rect.position.y + 12.0, safe_rect.end.y - candidate.size.y - 12.0)
+			)
+			var overlap := _panel_highlight_overlap(candidate, spacing)
+			if overlap < best_overlap:
+				best = candidate
+				best_overlap = overlap
+			if overlap <= 0.0:
+				break
+		desired = best.position
+
+	_panel.position = desired
+
+
+func _panel_highlight_overlap(panel_rect: Rect2, spacing: float) -> float:
+	if _highlight_rect.size == Vector2.ZERO:
+		return 0.0
+	var padded := Rect2(
+		_highlight_rect.position - Vector2.ONE * spacing,
+		_highlight_rect.size + Vector2.ONE * spacing * 2.0
+	)
+	var intersection := panel_rect.intersection(padded)
+	return intersection.size.x * intersection.size.y

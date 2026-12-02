@@ -61,6 +61,8 @@ func start_for_current_level(hud: Node) -> void:
 			level_id = int(level.get("id", 0))
 			break
 	if level_id == 0 or GameManager.is_tutorial_completed(level_id):
+		if MultiplayerSession.is_session_active:
+			MultiplayerSession.register_tutorial_ready()
 		return
 
 	_hud = hud
@@ -88,13 +90,23 @@ func _start_level_one_tutorial(current_scene: Node) -> void:
 	_steps = [
 		{
 			"title": "MOVEMENT & CAMERA",
-			"body": "Move the virus to get started. The camera follows automatically; there are no manual camera controls.",
+			"body": "Move the virus to get started. Watch the HEALTH bar to track your virus's current health. The camera follows automatically; there are no manual camera controls.",
 			"hint": "WASD / ARROW KEYS  |  ANDROID: ON-SCREEN JOYSTICK",
 			"control": "joystick",
 			"action": "move",
 			"show_continue": false,
 			"enabled": false,
 			"pause": false,
+		},
+		{
+			"title": "PAUSE MENU",
+			"body": "Tap the pause button to pause the game. From here, you can resume playing, restart the level, or return to the main menu. On PC, you can also press ESC.",
+			"hint": "PAUSE BUTTON  |  PC: ESC",
+			"control": "pause",
+			"action": "continue",
+			"button": "NEXT",
+			"enabled": true,
+			"pause": true,
 		},
 		{
 			"title": "HOST CELLS",
@@ -173,6 +185,7 @@ func _begin_tutorial() -> void:
 	_overlay = TUTORIAL_OVERLAY_SCRIPT.new() as TutorialOverlay
 	_overlay.process_mode = Node.PROCESS_MODE_ALWAYS
 	_overlay.continue_requested.connect(_on_continue_requested)
+	_overlay.back_requested.connect(_on_back_requested)
 	_overlay.skip_requested.connect(skip_tutorial)
 	_hud.add_child(_overlay)
 	_show_step(0)
@@ -191,7 +204,7 @@ func _show_step(index: int) -> void:
 	_infection_prompt_in_range = false
 
 	var target := step.get("target") as Node2D
-	if _level_id == 1 and index == 3:
+	if _level_id == 1 and _current_action == "wait_exit":
 		target = _nearest_group_node("neutrophils", _player)
 	var highlight_control := String(step.get("control", ""))
 	var modal := bool(step.get("pause", false))
@@ -280,6 +293,11 @@ func _on_continue_requested() -> void:
 			)
 
 
+func _on_back_requested() -> void:
+	if _active and _step_index > 0:
+		_show_step(_step_index - 1)
+
+
 func report_player_moved() -> void:
 	if _active and _current_action == "move":
 		_show_step(_step_index + 1)
@@ -332,6 +350,8 @@ func _finish_tutorial() -> void:
 	_steps.clear()
 	_step_index = -1
 	_current_action = ""
+	if MultiplayerSession.is_session_active:
+		MultiplayerSession.register_tutorial_ready()
 
 
 func _set_information_modal(open: bool) -> void:

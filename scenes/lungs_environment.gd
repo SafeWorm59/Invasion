@@ -12,6 +12,8 @@ var _region: int = -1
 var _chamber: int = -1
 var _last_valid_player_position := Vector2.ZERO
 var _has_last_valid_player_position: bool = false
+var _map_report_timer: float = 0.0
+var _map_boundary_timer: float = 0.0
 
 static var _dialog_instance: Control = null
 static var _is_showing: bool = false
@@ -26,9 +28,14 @@ func _ready() -> void:
 		_has_last_valid_player_position = true
 	_configure_camera()
 	_configure_hud()
-	print(
-		"[Lungs] Level 5 ready - %d chambers, %d passages, %.0f px route (%.1f s)."
-		% [Map.chamber_count(), Map.corridor_count(), Map.route_length(), Map.route_seconds()]
+	GameManager.log_gameplay(
+		"[Lungs] Level 5 ready - %d chambers, %d passages, %.0f px route (%.1f s).",
+		[
+			Map.chamber_count(),
+			Map.corridor_count(),
+			Map.route_length(),
+			Map.route_seconds(),
+		]
 	)
 	if _player != null:
 		_report(_player.global_position)
@@ -68,8 +75,14 @@ func _process(_delta: float) -> void:
 		if Map.walkable(_player.global_position, PLAYER_BOUNDARY_CLEARANCE):
 			_last_valid_player_position = _player.global_position
 			_has_last_valid_player_position = true
-	_keep_player_inside_lungs()
-	_report(_player.global_position)
+	_map_boundary_timer -= _delta
+	if _map_boundary_timer <= 0.0:
+		_map_boundary_timer = 0.10
+		_keep_player_inside_lungs()
+	_map_report_timer -= _delta
+	if _map_report_timer <= 0.0:
+		_map_report_timer = 0.10
+		_report(_player.global_position)
 
 
 func _keep_player_inside_lungs() -> void:
@@ -88,11 +101,17 @@ func _report(point: Vector2) -> void:
 	var region := Map.region_at(point)
 	if region != _region:
 		_region = region
-		print("[Lungs] Entered region: ", Map.region_name(region))
+		GameManager.log_gameplay(
+			"[Lungs] Entered region: %s",
+			[Map.region_name(region)]
+		)
 	var chamber := Map.nearest_chamber(point)
 	if chamber != _chamber:
 		_chamber = chamber
-		print("[Lungs] Entered chamber: ", Map.chamber_name(chamber))
+		GameManager.log_gameplay(
+			"[Lungs] Entered chamber: %s",
+			[Map.chamber_name(chamber)]
+		)
 
 
 func minimap_bounds() -> Rect2:
@@ -149,7 +168,7 @@ func open_save_confirmation() -> void:
 
 func _on_save_exit_pressed() -> void:
 	_close_dialog()
-	print("Game: Returning to the main menu.")
+	GameManager.log_gameplay("Game: Returning to the main menu.")
 	transition_to_main_menu()
 
 

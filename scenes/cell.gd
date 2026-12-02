@@ -27,6 +27,8 @@ var nearby_player: Node2D = null
 
 var infected: bool = false
 var objective_counted: bool = false
+var arena_objective_complete: bool = false
+var infected_by_peer_id: int = -1
 var bursting: bool = false
 var burst_animation_time: float = 0.0
 
@@ -180,20 +182,54 @@ func _draw() -> void:
 
 
 func _on_interaction_area_body_entered(body: Node2D) -> void:
-	if body.name == "Player":
+	if body.is_in_group("virus_players"):
 		player_nearby = true
 		nearby_player = body
-		print("Player is near a host cell")
+		GameManager.log_gameplay("Player is near a host cell")
 
 
 func _on_interaction_area_body_exited(body: Node2D) -> void:
 	if body == nearby_player:
 		player_nearby = false
 		nearby_player = null
-		print("Player left the host cell")
+		GameManager.log_gameplay("Player left the host cell")
 
 
 func can_player_enter(player: Node2D) -> bool:
+	if MultiplayerSession.is_session_active:
+		var arena := get_tree().current_scene
+
+		if is_instance_valid(arena) and arena.is_in_group("multiplayer_arena"):
+			if not is_instance_valid(player):
+				return false
+
+			if not player.is_in_group("virus_players"):
+				return false
+
+			if eliminated or infected:
+				return false
+
+			if player.get("is_dead") == true:
+				return false
+
+			if player.get("inside_cell") == true:
+				return false
+
+			if player.get("is_transitioning") == true:
+				return false
+
+			if not MultiplayerSession.is_match_ready():
+				return false
+
+			if MultiplayerSession.is_global_paused():
+				return false
+
+			const MULTIPLAYER_INFECTION_RANGE: float = 90.0
+
+			return global_position.distance_to(
+				player.global_position
+			) <= MULTIPLAYER_INFECTION_RANGE
+
 	return (
 		not eliminated
 		and not infected
@@ -209,16 +245,19 @@ func try_enter(player: Node2D) -> bool:
 	if not infect():
 		return false
 
+	if MultiplayerSession.is_session_active:
+		infected_by_peer_id = int(player.get_meta("network_peer_id", -1))
+
 	start_replication()
 
 	player.visible = false
-	print("Virus entered a host cell!")
+	GameManager.log_gameplay("Virus entered a host cell!")
 	return true
 
 
 func infect() -> bool:
 	if infected:
-		print("This cell is already infected!")
+		GameManager.log_gameplay("This cell is already infected!")
 		return false
 
 	infected = true
@@ -228,7 +267,7 @@ func infect() -> bool:
 
 	emit_signal("objective_completed", self)
 
-	print("Host cell infected! Replication can begin.")
+	GameManager.log_gameplay("Host cell infected! Replication can begin.")
 	return true
 
 
@@ -242,7 +281,7 @@ func start_replication() -> void:
 	warning_timer = 0.0
 	_update_replication_countdown()
 
-	print("Replication started!")
+	GameManager.log_gameplay("Replication started!")
 
 
 func _update_replication_countdown() -> void:
@@ -279,6 +318,13 @@ func prepare_fragments() -> void:
 
 
 func _process(delta: float) -> void:
+	if (
+		MultiplayerSession.is_session_active
+		and not MultiplayerSession.is_host
+		and get_tree().current_scene != null
+		and get_tree().current_scene.is_in_group("multiplayer_arena")
+	):
+		return
 	if eliminated:
 		elimination_timer = min(
 			elimination_timer + delta,
@@ -332,8 +378,8 @@ func _process(delta: float) -> void:
 		prepare_fragments()
 		queue_redraw()
 
-		print("Replication complete!")
-		print("Host cell burst!")
+		GameManager.log_gameplay("Replication complete!")
+		GameManager.log_gameplay("Host cell burst!")
 		
 		release_chemical_alert()
 
@@ -357,6 +403,11 @@ func spawn_minions() -> void:
 
 	for i in range(minion_count):
 		var minion = MINION_SCENE.instantiate()
+		minion.set("source_cell", self)
+		minion.set("owner_cell_id", get_instance_id())
+		minion.set("owner_peer_id", infected_by_peer_id)
+		if MultiplayerSession.is_session_active:
+			minion.set("network_entity_id", minion.get_instance_id())
 
 		var angle := randf_range(0.0, TAU)
 		var spawn_offset := Vector2(
@@ -365,30 +416,62 @@ func spawn_minions() -> void:
 		) * (cell_radius + 25.0)
 
 		main_scene.add_child(minion)
-		minion.global_position = global_position + spawn_offset
+		var preferred_position := global_position + spawn_offset
+		minion.global_position = (
+			minion.call("find_clear_position", preferred_position)
+			if minion.has_method("find_clear_position")
+			else preferred_position
+		)
+		if MultiplayerSession.is_session_active:
+			MultiplayerSession.apply_active_minion_command(
+				minion,
+				infected_by_peer_id
+			)
+		else:
+			_apply_active_single_player_command(minion)
 
-		# Ownership: the NKT cell removes exactly the minions produced by the
-		# host cell it destroys, never the whole level's population.
-		minion.set("source_cell", self)
-		minion.set("owner_cell_id", get_instance_id())
+	GameManager.log_gameplay("%d viral minion(s) spawned!", [minion_count])
 
-	print("%d viral minion(s) spawned!" % minion_count)
-	
+
+func _apply_active_single_player_command(minion: Node2D) -> void:
+	var hud := get_tree().get_first_node_in_group("hud")
+	if (
+		not is_instance_valid(hud)
+		or not hud.has_method("get_active_minion_command")
+	):
+		return
+
+	var command := String(hud.get_active_minion_command())
+	match command:
+		"defend":
+			var owner := minion.get("player") as Node2D
+			if is_instance_valid(owner):
+				minion.call("set_command", 2, owner.global_position)
+		"capture":
+			var target := minion.call(
+				"find_nearest_enemy",
+				minion.global_position
+			) as Node2D
+			if is_instance_valid(target):
+				minion.call("set_capture_target", target)
+
+
 func release_chemical_alert() -> void:
 	var main_scene := get_tree().current_scene
 
 	if main_scene == null:
 		return
 
+	var alerted_ids: Dictionary = {}
 	for i in range(CYTOKINE_PARTICLE_COUNT):
 		var particle := CYTOKINE_PARTICLE_SCRIPT.new() as Node2D
 
 		main_scene.add_child(particle)
-		particle.setup(global_position)
+		particle.setup(global_position, alerted_ids)
 
-	print(
-		"Host cell released %d chemical signaling particles!"
-		% CYTOKINE_PARTICLE_COUNT
+	GameManager.log_gameplay(
+		"Host cell released %d chemical signaling particles!",
+		[CYTOKINE_PARTICLE_COUNT]
 	)
 
 
@@ -431,12 +514,14 @@ func eliminate(source: Node = null) -> void:
 	if is_instance_valid(source) and source is Node:
 		killer_name = (source as Node).name
 
-	print("Host cell eliminated by %s!" % killer_name)
+	GameManager.log_gameplay("Host cell eliminated by %s!", [killer_name])
 	queue_redraw()
 
 
 func _eject_player() -> void:
-	var player := get_tree().get_first_node_in_group("player")
+	var player := nearby_player
+	if not is_instance_valid(player):
+		player = MultiplayerSession.get_nearest_virus_player(global_position)
 
 	if not is_instance_valid(player):
 		return

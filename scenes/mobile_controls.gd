@@ -29,6 +29,8 @@ var _capture_button: Button
 var _defend_button: Button
 var _active_command: String = "follow"
 var _join_attack_available: bool = false
+var _interaction_label: String = "INFECT"
+var _player_role: String = "virus"
 
 
 func _ready() -> void:
@@ -62,10 +64,22 @@ func set_active_command(command: String) -> void:
 	queue_redraw()
 
 
+func set_role(role: String) -> void:
+	_player_role = role if role in ["virus", "dendritic"] else "virus"
+	queue_redraw()
+
+
 func set_context_action(join_attack_available: bool) -> void:
 	if _join_attack_available == join_attack_available:
 		return
 	_join_attack_available = join_attack_available
+	queue_redraw()
+
+
+func set_interaction_label(label: String) -> void:
+	if _interaction_label == label:
+		return
+	_interaction_label = label
 	queue_redraw()
 
 
@@ -134,6 +148,8 @@ func _input(event: InputEvent) -> void:
 
 func _begin_control_press(pointer_index: int, position: Vector2) -> void:
 	for control_name in CONTROL_NAMES:
+		if _player_role == "dendritic" and control_name in ["follow", "capture", "defend"]:
+			continue
 		if _touch_controls.values().has(control_name):
 			continue
 		var is_pressed_area := _is_inside_control(control_name, position)
@@ -264,6 +280,8 @@ func _draw() -> void:
 	if not enabled_for_preview:
 		return
 	for control_name in CONTROL_NAMES:
+		if _player_role == "dendritic" and control_name in ["follow", "capture", "defend"]:
+			continue
 		var entry: Dictionary = layout.get(control_name, GameManager.DEFAULT_CONTROL_LAYOUT[control_name])
 		var center: Vector2 = _centers.get(control_name, Vector2.ZERO)
 		var color := Color(0.04, 0.06, 0.12, float(entry.get("opacity", 0.85)))
@@ -304,7 +322,23 @@ func _draw() -> void:
 					color.a
 				)
 			else:
-				_draw_centered_text(center, "INFECT", 15, color.a)
+				var action_label := (
+					"ALERT"
+					if _player_role == "dendritic"
+					else _interaction_label
+				)
+				_draw_centered_text(center, action_label, 15, color.a)
+				if _player_role == "dendritic":
+					var local_player := MultiplayerSession.get_local_player()
+					if is_instance_valid(local_player):
+						var cooldown := ceili(float(local_player.get("alert_cooldown_timer")))
+						if cooldown > 0:
+							_draw_centered_text(
+								center + Vector2(0.0, 17.0 * scale_value),
+								str(cooldown),
+								12,
+								color.a
+							)
 		else:
 			var scale_value := float(entry.get("scale", 1.0))
 			var radius := 54.0 * scale_value

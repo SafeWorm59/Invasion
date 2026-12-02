@@ -17,7 +17,7 @@
 [ext_resource type="Script" uid="uid://cu8o6idhm8h7c" path="res://scenes/muscle_lining.gd" id="14_ooxid"]
 [ext_resource type="PackedScene" uid="uid://d2ekl4t6vtbgw" path="res://scenes/hud.tscn" id="15_x4iws"]
 [ext_resource type="Script" uid="uid://copsr1k0wtju4" path="res://scenes/level_exit.gd" id="16_j8ctl"]
-[ext_resource type="Texture2D" uid="uid://vchlg0uxcsj8" path="res://assets/nasal_exit_states.png" id="18_6888g"]
+[ext_resource type="PackedScene" path="res://scenes/biological_exit_visual.tscn" id="18_6888g"]
 [ext_resource type="Script" uid="uid://byrknlrp0es5s" path="res://scenes/ambient_particles.gd" id="19_il83k"]
 [ext_resource type="PackedScene" uid="uid://dyao5qvbebcab" path="res://cilia.tscn" id="20_navyo"]
 
@@ -180,13 +180,9 @@ position = Vector2(-5, -16)
 scale = Vector2(5.7549777, 5.555953)
 shape = SubResource("CircleShape2D_1vivr")
 
-[node name="ExitVisual" type="Sprite2D" parent="LevelExit" unique_id=306071365]
-position = Vector2(-11.999998, 2.999999)
-rotation = 0.2835225
-scale = Vector2(0.32089564, 0.28312942)
-texture = ExtResource("18_6888g")
-region_enabled = true
-region_rect = Rect2(0, 0, 887, 887)
+[node name="ExitVisual" parent="LevelExit" unique_id=306071365 instance=ExtResource("18_6888g")]
+position = Vector2(-5, -16)
+scale = Vector2(0.25, 0.25)
 
 [node name="AmbientParticles" type="Node2D" parent="." unique_id=1290653064]
 z_index = 10

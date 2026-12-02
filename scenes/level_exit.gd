@@ -1,30 +1,60 @@
 
 extends Area2D
 
+const ExitVisual = preload("res://scenes/biological_exit_visual.gd")
+
 @export var player_group: String = "player"
-@onready var exit_visual: Sprite2D = $ExitVisual
+@onready var exit_visual: ExitVisual = $ExitVisual
 
 var completed := false
 var exit_locked := true
 
 
 func _ready() -> void:
+	add_to_group("level_exit")
+	set_meta("exit_unlocked", not exit_locked)
 	body_entered.connect(_on_body_entered)
 
 
 func set_exit_locked(locked: bool) -> void:
 	var was_locked := exit_locked
 	exit_locked = locked
+	set_meta("exit_unlocked", not exit_locked)
 
 	if was_locked and not exit_locked:
+		update_exit_visual()
 		play_unlock_animation()
+		get_tree().call_group("minimap", "queue_redraw")
+		call_deferred("_check_exit_overlap_after_unlock")
 	else:
 		update_exit_visual()
 
 	if exit_locked:
-		print("Exit is locked. Defeat all Neutrophils first.")
+		GameManager.log_gameplay("Exit is locked. Defeat all Neutrophils first.")
 	else:
-		print("Exit is now unlocked!")
+		GameManager.log_gameplay("Exit is now unlocked!")
+
+
+func _check_exit_overlap_after_unlock() -> void:
+	if exit_locked or completed or not is_inside_tree():
+		return
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	for body in get_overlapping_bodies():
+		_on_body_entered(body)
+		if completed:
+			return
+	var space := get_world_2d().direct_space_state
+	var query := PhysicsPointQueryParameters2D.new()
+	query.position = global_position
+	query.collide_with_bodies = true
+	query.collide_with_areas = false
+	for hit in space.intersect_point(query, 32):
+		var body := hit.get("collider") as Node
+		if is_instance_valid(body) and body.is_in_group(player_group):
+			_on_body_entered(body)
+			if completed:
+				return
 
 
 func play_unlock_animation() -> void:
@@ -43,12 +73,6 @@ func play_unlock_animation() -> void:
 
 	# Reveal the open passage.
 	update_exit_visual()
-
-	# Give the open passage a little pulse.
-	var original_scale := exit_visual.scale
-	var pulse := create_tween()
-	pulse.tween_property(exit_visual, "scale", original_scale * 1.15, 0.15)
-	pulse.tween_property(exit_visual, "scale", original_scale, 0.2)
 
 
 func create_mucus_splash() -> void:
@@ -92,11 +116,4 @@ func show_completion_popup() -> void:
 
 
 func update_exit_visual() -> void:
-	var region := exit_visual.region_rect
-
-	if exit_locked:
-		region.position.x = 0
-	else:
-		region.position.x = 887
-
-	exit_visual.region_rect = region
+	exit_visual.set_unlocked(not exit_locked)

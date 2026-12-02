@@ -1,18 +1,24 @@
-[gd_scene format=3 uid="uid://d2ekl4t6vtbgw"]
+[gd_scene load_steps=3 format=3 uid="uid://d2ekl4t6vtbgw"]
 
 [ext_resource type="Script" uid="uid://bco1d1nv5qsvh" path="res://scenes/hud.gd" id="1_37p78"]
+[ext_resource type="Texture2D" path="res://assets/ui/pause.svg" id="2_pause"]
 
 [node name="HUD" type="CanvasLayer" unique_id=826037764]
 script = ExtResource("1_37p78")
 
 [node name="CommandButtons" type="Control" parent="." unique_id=40561009]
 layout_mode = 3
-anchors_preset = 2
+anchors_preset = 3
+anchor_left = 1.0
+anchor_right = 1.0
 anchor_top = 1.0
 anchor_bottom = 1.0
-offset_top = -40.0
-offset_right = 40.0
+offset_left = -362.0
+offset_top = -128.0
+offset_right = -18.0
+offset_bottom = -18.0
 grow_vertical = 0
+grow_horizontal = 0
 
 [node name="VBoxContainer" type="HBoxContainer" parent="CommandButtons" unique_id=1036579456]
 layout_mode = 0
@@ -47,29 +53,38 @@ scale = Vector2(1.0069444, 1)
 [node name="HealthLayout" type="VBoxContainer" parent="HealthPanel" unique_id=745103730]
 layout_mode = 2
 
-[node name="HealthLabel" type="Label" parent="HealthPanel/HealthLayout" unique_id=1691769105]
+[node name="HealthHeader" type="HBoxContainer" parent="HealthPanel/HealthLayout"]
 layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="HealthLabel" type="Label" parent="HealthPanel/HealthLayout/HealthHeader" unique_id=1691769105]
+layout_mode = 2
+size_flags_horizontal = 3
 text = "HEALTH: 100/100
 "
+
+[node name="PauseButton" type="Button" parent="HealthPanel/HealthLayout/HealthHeader"]
+custom_minimum_size = Vector2(50, 50)
+layout_mode = 2
+text = ""
+
+[node name="PauseIcon" type="TextureRect" parent="HealthPanel/HealthLayout/HealthHeader/PauseButton"]
+layout_mode = 0
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -12.0
+offset_top = -12.0
+offset_right = 12.0
+offset_bottom = 12.0
+mouse_filter = 2
+texture = ExtResource("2_pause")
+expand_mode = 1
+stretch_mode = 5
 
 [node name="HealthBar" type="ProgressBar" parent="HealthPanel/HealthLayout" unique_id=1832038258]
 custom_minimum_size = Vector2(220, 18)
 clip_contents = true
 layout_mode = 2
 show_percentage = false
-
-[node name="ExitButton" type="Button" parent="."]
-custom_minimum_size = Vector2(112, 48)
-offset_left = 20.0
-offset_top = 108.0
-offset_right = 132.0
-offset_bottom = 156.0
-text = "EXIT"
-
-[node name="PauseButton" type="Button" parent="."]
-custom_minimum_size = Vector2(112, 48)
-offset_left = 140.0
-offset_top = 108.0
-offset_right = 252.0
-offset_bottom = 156.0
-text = "PAUSE"

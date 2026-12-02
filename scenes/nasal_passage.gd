@@ -1,6 +1,6 @@
 extends Node2D
 
-const RESTRAINT_SCAN_INTERVAL: float = 0.25
+const RESTRAINT_SCAN_INTERVAL: float = 0.1
 
 var total_neutrophils: int = 0
 var defeated_neutrophils: int = 0
@@ -26,7 +26,10 @@ func _ready() -> void:
 
 	update_objective_display()
 
-	print("Level objective: Defeat ", total_neutrophils, " Neutrophils.")
+	GameManager.log_gameplay(
+		"Level objective: Defeat %d Neutrophils.",
+		[total_neutrophils]
+	)
 
 	for neutrophil in neutrophils:
 		if neutrophil.has_method("set_restraint_scan_interval"):
@@ -53,9 +56,9 @@ func _on_neutrophil_defeated(neutrophil: Node) -> void:
 	update_objective_display()
 
 	if OS.is_debug_build():
-		print(
-			"[Objective] Confirmed %s defeat: %d/%d."
-			% [neutrophil.name, defeated_neutrophils, total_neutrophils]
+		GameManager.log_gameplay(
+			"[Objective] Confirmed %s defeat: %d/%d.",
+			[neutrophil.name, defeated_neutrophils, total_neutrophils]
 		)
 
 	if total_neutrophils > 0 and defeated_neutrophils == total_neutrophils:
@@ -65,7 +68,7 @@ func _on_neutrophil_defeated(neutrophil: Node) -> void:
 func unlock_exit() -> void:
 	level_exit.set_exit_locked(false)
 	update_objective_display()
-	print("All Neutrophils defeated! Exit unlocked.")
+	GameManager.log_gameplay("All Neutrophils defeated! Exit unlocked.")
 
 
 func update_objective_display() -> void:
@@ -144,7 +147,7 @@ func _on_save_exit_pressed() -> void:
 	remove_child(_dialog_instance)
 	_dialog_instance.free()
 	_dialog_instance = null
-	print("Game: Saving progress before returning to main menu")
+	GameManager.log_gameplay("Game: Saving progress before returning to main menu")
 	# TODO: Implement actual save using ConfigFile
 	transition_to_main_menu()
 

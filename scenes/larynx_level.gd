@@ -17,6 +17,8 @@ const HOST_CELL_SCENE := preload("res://scenes/cell.tscn")
 const NEUTROPHIL_SCENE := preload("res://scenes/neutrophil.tscn")
 const MACROPHAGE_SCENE := preload("res://scenes/macrophage.tscn")
 const DENDRITIC_SCENE := preload("res://scenes/dendritic_cell.tscn")
+const EXIT_VISUAL_SCENE := preload("res://scenes/biological_exit_visual.tscn")
+const ExitVisual = preload("res://scenes/biological_exit_visual.gd")
 
 # chamber -> how many host cells.
 const HOST_CELL_PLAN := {
@@ -52,7 +54,8 @@ var _hud: Node = null
 var _total_cells: int = 0
 var _completed_cells: int = 0
 var _exit: Area2D = null
-var _exit_visual: Polygon2D = null
+var _exit_visual: ExitVisual = null
+var _exit_label: Label = null
 var _exit_locked: bool = true
 var _level_complete: bool = false
 
@@ -68,9 +71,9 @@ func _ready() -> void:
 	_create_exit()
 	_update_objective()
 
-	print(
-		"[Larynx] Gameplay ready - %d host cells, %d neutrophils, %d macrophages, %d dendritic cells."
-		% [
+	GameManager.log_gameplay(
+		"[Larynx] Gameplay ready - %d host cells, %d neutrophils, %d macrophages, %d dendritic cells.",
+		[
 			_total_cells,
 			_count_plan(NEUTROPHIL_PLAN),
 			_count_plan(MACROPHAGE_PLAN),
@@ -178,6 +181,7 @@ func _create_exit() -> void:
 	_exit = Area2D.new()
 	_exit.name = "LevelExit"
 	_exit.add_to_group("level_exit")
+	_exit.set_meta("exit_unlocked", not _exit_locked)
 	_exit.collision_layer = 0
 	_exit.collision_mask = 0xFFFFFFFF
 
@@ -187,24 +191,28 @@ func _create_exit() -> void:
 	shape.shape = circle
 	_exit.add_child(shape)
 
-	_exit_visual = Polygon2D.new()
-	_exit_visual.polygon = _circle_points(EXIT_RADIUS)
+	_exit_visual = EXIT_VISUAL_SCENE.instantiate() as ExitVisual
+	_exit_visual.name = "ExitVisual"
+	_exit_visual.scale = Vector2.ONE * 0.25
 	_exit.add_child(_exit_visual)
+
+	_exit_label = Label.new()
+	_exit_label.name = "ExitLabel"
+	_exit_label.position = Vector2(-82.0, -140.0)
+	_exit_label.size = Vector2(164.0, 30.0)
+	_exit_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_exit_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_exit_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_exit_label.add_theme_font_size_override("font_size", 18)
+	_exit_label.add_theme_color_override("font_outline_color", Color("#160910"))
+	_exit_label.add_theme_constant_override("outline_size", 5)
+	_exit.add_child(_exit_label)
 
 	_exit.global_position = _walkable_near(_route_end(), 40.0)
 	_exit.body_entered.connect(_on_exit_body_entered)
 	add_child(_exit)
 
 	_apply_exit_visual()
-
-
-func _circle_points(radius: float) -> PackedVector2Array:
-	var points := PackedVector2Array()
-	var segments := 28
-	for i in range(segments):
-		var angle := TAU * float(i) / float(segments)
-		points.append(Vector2(cos(angle), sin(angle)) * radius)
-	return points
 
 
 func _route_end() -> Vector2:
@@ -230,16 +238,68 @@ func _on_host_cell_infected(_cell: Node2D) -> void:
 	_completed_cells += 1
 	_update_objective()
 
-	print("[Larynx] Host cell infected: %d / %d" % [_completed_cells, _total_cells])
+	GameManager.log_gameplay(
+		"[Larynx] Host cell infected: %d / %d",
+		[_completed_cells, _total_cells]
+	)
 
 	if _completed_cells >= _total_cells and _total_cells > 0:
 		set_exit_locked(false)
 
 
 func set_exit_locked(locked: bool) -> void:
+	var was_locked := _exit_locked
 	_exit_locked = locked
+	if is_instance_valid(_exit):
+		_exit.set_meta("exit_unlocked", not locked)
 	_apply_exit_visual()
-	print("Exit locked. Infect every host cell first." if locked else "Exit unlocked!")
+	get_tree().call_group("minimap", "queue_redraw")
+	if was_locked and not locked:
+		call_deferred("_check_exit_overlap_after_unlock")
+	GameManager.log_gameplay(
+		"Exit locked. Infect every host cell first."
+		if locked else "Exit unlocked!"
+	)
+
+
+func _check_exit_overlap_after_unlock() -> void:
+	if _exit_locked or _level_complete or not is_instance_valid(_exit):
+		return
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	for body in _exit.get_overlapping_bodies():
+		_on_exit_body_entered(body)
+		if _level_complete:
+			return
+	var space := get_world_2d().direct_space_state
+	var point_query := PhysicsPointQueryParameters2D.new()
+	point_query.position = _exit.global_position
+	point_query.collide_with_bodies = true
+	point_query.collide_with_areas = false
+	for hit in space.intersect_point(point_query, 32):
+		var body := hit.get("collider") as Node
+		if is_instance_valid(body) and body.is_in_group("player"):
+			_on_exit_body_entered(body)
+			return
+	var exit_shape: CollisionShape2D
+	for child in _exit.get_children():
+		if child is CollisionShape2D:
+			exit_shape = child
+			break
+	if exit_shape == null or exit_shape.shape == null:
+		return
+	var query := PhysicsShapeQueryParameters2D.new()
+	query.shape = exit_shape.shape
+	query.transform = exit_shape.global_transform
+	query.collision_mask = _exit.collision_mask
+	query.collide_with_bodies = true
+	query.collide_with_areas = false
+	for result in get_world_2d().direct_space_state.intersect_shape(query, 32):
+		var body := result["collider"] as Node2D
+		if is_instance_valid(body) and body.is_in_group("player"):
+			_on_exit_body_entered(body)
+			if _level_complete:
+				return
 
 
 func is_exit_locked() -> bool:
@@ -247,12 +307,15 @@ func is_exit_locked() -> bool:
 
 
 func _apply_exit_visual() -> void:
-	if _exit_visual == null:
+	if _exit_visual == null or _exit_label == null:
 		return
+	_exit_visual.set_unlocked(not _exit_locked)
 	if _exit_locked:
-		_exit_visual.color = Color(0.90, 0.30, 0.30, 0.35)
+		_exit_label.text = "EXIT LOCKED"
+		_exit_label.add_theme_color_override("font_color", Color("#FFE1E3"))
 	else:
-		_exit_visual.color = Color(0.35, 0.90, 0.45, 0.45)
+		_exit_label.text = "EXIT"
+		_exit_label.add_theme_color_override("font_color", Color("#D9FFE0"))
 
 
 func _update_objective() -> void:

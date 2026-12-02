@@ -60,17 +60,19 @@ func _enter_tree() -> void:
 
 
 func _ready() -> void:
+	add_to_group("player")
+	add_to_group("virus_players")
 	if MultiplayerSession.is_session_active:
 		var camera := get_node_or_null("Camera2D") as Camera2D
 		var is_local_player := is_multiplayer_authority()
 		if camera != null:
 			camera.enabled = is_local_player
 		if not is_local_player:
-			set_process(false)
 			set_physics_process(false)
+			if not MultiplayerSession.is_host:
+				set_process(false)
 			return
 
-	add_to_group("player")
 	find_hud()
 	update_health_label()
 	if MultiplayerSession.is_session_active:
@@ -96,11 +98,14 @@ func _process(delta: float) -> void:
 
 		if death_timer >= DEATH_ANIMATION_DURATION:
 			visible = false
-			show_game_over()
+			if not MultiplayerSession.is_session_active or is_multiplayer_authority():
+				show_game_over()
 
 		return
 
 	if is_transitioning:
+		if MultiplayerSession.is_session_active and not MultiplayerSession.is_host:
+			return
 		transition_timer += delta
 
 		var progress: float = clampf(
@@ -137,10 +142,19 @@ func _process(delta: float) -> void:
 
 		queue_redraw()
 
-
 func _physics_process(delta: float) -> void:
 	if MultiplayerSession.is_session_active and not is_multiplayer_authority():
 		return
+
+	if MultiplayerSession.is_session_active:
+		if MultiplayerSession.is_global_paused():
+			network_movement_input = Vector2.ZERO
+			velocity = Vector2.ZERO
+			return
+		if not MultiplayerSession.is_match_ready():
+			network_movement_input = Vector2.ZERO
+			velocity = Vector2.ZERO
+			return
 
 	if is_dead:
 		network_movement_input = Vector2.ZERO
@@ -211,10 +225,28 @@ func _physics_process(delta: float) -> void:
 
 
 func perform_context_interaction() -> void:
+	if get_tree().paused:
+		return
+	if MultiplayerSession.is_session_active and not MultiplayerSession.is_host:
+		if is_dead or inside_cell or is_transitioning:
+			return
+		MultiplayerSession.request_player_interaction(multiplayer.get_unique_id())
+		return
 	if is_dead or is_transitioning:
+		return
+	if (
+		MultiplayerSession.is_session_active
+		and (
+			not MultiplayerSession.is_match_ready()
+			or MultiplayerSession.is_global_paused()
+			or MultiplayerSession.is_match_finished()
+		)
+	):
 		return
 
 	if inside_cell:
+		if MultiplayerSession.is_session_active:
+			return
 		if is_instance_valid(host_cell):
 			var exit_position: Vector2 = get_cell_exit_position(host_cell)
 			start_cell_transition("exit", global_position, exit_position)
@@ -299,8 +331,7 @@ func update_team_attack(delta: float) -> void:
 
 		if team_attack_target.has_method("take_damage"):
 			team_attack_target.take_damage(TEAM_ATTACK_DAMAGE)
-			if OS.is_debug_build():
-				print("Player attacks alongside the viral minions!")
+			GameManager.log_gameplay("Player attacks alongside the viral minions!")
 
 		queue_redraw()
 
@@ -333,7 +364,10 @@ func get_cell_exit_position(cell: Node2D) -> Vector2:
 			)
 
 			if is_position_clear(candidate, space_state):
-				print("Found a safe cell exit position: ", candidate)
+				GameManager.log_gameplay(
+					"Found a safe cell exit position: %s",
+					[str(candidate)]
+				)
 				return candidate
 
 	# If no candidate is available, keep the player at the cell's
@@ -356,6 +390,7 @@ func is_position_clear(
 	query.shape = circle
 	query.transform = Transform2D(0.0, position_to_check)
 	query.collision_mask = wall_collision_mask
+	query.exclude = [get_rid()]
 	query.collide_with_bodies = true
 	query.collide_with_areas = false
 	query.margin = 1.0
@@ -444,6 +479,9 @@ func _draw() -> void:
 
 
 func update_health_label() -> void:
+	if MultiplayerSession.is_session_active and not is_multiplayer_authority():
+		return
+
 	if not is_instance_valid(hud):
 		find_hud()
 
@@ -452,6 +490,11 @@ func update_health_label() -> void:
 
 
 func take_damage(amount: int) -> void:
+	if MultiplayerSession.is_session_active:
+		var arena := get_tree().current_scene
+		if is_instance_valid(arena) and arena.is_in_group("multiplayer_arena"):
+			if arena.has_method("is_spawn_protected") and arena.is_spawn_protected():
+				return
 	# The virus is protected for the full host-cell visit, including the fade
 	# transitions where it may still be visible to enemy targeting code.
 	if (
@@ -459,16 +502,50 @@ func take_damage(amount: int) -> void:
 		or is_dead
 		or inside_cell
 		or TutorialManager.is_local_player_protected()
+		or (MultiplayerSession.is_session_active and MultiplayerSession.is_global_paused())
+		or (MultiplayerSession.is_session_active and not MultiplayerSession.is_match_ready())
 	):
 		return
 
-	print("[PLAYER DAMAGE] Received: ", amount, " HP")
+	if MultiplayerSession.is_session_active:
+		if not MultiplayerSession.is_host:
+			return
+		if not is_multiplayer_authority():
+			MultiplayerSession.apply_authoritative_player_damage(
+				int(get_meta("network_peer_id", -1)),
+				amount
+			)
+			return
+
+	GameManager.log_gameplay("[PLAYER DAMAGE] Received: %d HP", [amount])
 
 	health = max(health - amount, 0)
 	update_health_label()
+	if MultiplayerSession.is_session_active:
+		MultiplayerSession.report_local_player_health(health, max_health, is_dead)
 
 	if health <= 0:
 		die()
+
+
+func set_network_health_state(current: int, maximum: int, defeated: bool) -> void:
+	max_health = maxi(maximum, 1)
+	health = clampi(current, 0, max_health)
+	if defeated or health <= 0:
+		if not is_dead:
+			is_dead = true
+			inside_cell = false
+			host_cell = null
+			velocity = Vector2.ZERO
+			network_movement_input = Vector2.ZERO
+			death_timer = 0.0
+			is_team_attacking = false
+	else:
+		is_dead = false
+		death_timer = 0.0
+	modulate = Color("#72727A") if is_dead else Color.WHITE
+	update_health_label()
+	queue_redraw()
 
 
 func die() -> void:
@@ -490,16 +567,29 @@ func die() -> void:
 		death_fragment_angles.append(randf_range(0.0, TAU))
 		death_fragment_distances.append(randf_range(15.0, 40.0))
 
-	print("The virus has been eliminated!")
+	GameManager.log_gameplay("The virus has been eliminated!")
 	queue_redraw()
+	if MultiplayerSession.is_session_active:
+		MultiplayerSession.report_local_player_health(health, max_health, true)
 
 
 func heal(amount: int) -> void:
-	if amount <= 0 or is_dead:
+	if (
+		amount <= 0
+		or is_dead
+		or (MultiplayerSession.is_session_active and MultiplayerSession.is_global_paused())
+		or (MultiplayerSession.is_session_active and not MultiplayerSession.is_match_ready())
+	):
 		return
+
+	if MultiplayerSession.is_session_active:
+		if not MultiplayerSession.is_host or not is_multiplayer_authority():
+			return
 
 	health = min(health + amount, max_health)
 	update_health_label()
+	if MultiplayerSession.is_session_active:
+		MultiplayerSession.report_local_player_health(health, max_health, is_dead)
 
 
 func show_game_over() -> void:
@@ -562,7 +652,7 @@ func _on_host_cell_replication_completed(cell: Node2D) -> void:
 		exit_position
 	)
 
-	print("Replication complete! Virus is emerging!")
+	GameManager.log_gameplay("Replication complete! Virus is emerging!")
 
 
 ## Lets a level that completes its infection objective on entry leave the final
@@ -596,7 +686,7 @@ func force_eject(cell: Node2D) -> void:
 		exit_position
 	)
 
-	print("Host cell destroyed! Virus forced out!")
+	GameManager.log_gameplay("Host cell destroyed! Virus forced out!")
 
 
 func start_cell_transition(
@@ -638,6 +728,30 @@ func finish_cell_transition() -> void:
 		visible = true
 		inside_cell = false
 		host_cell = null
-		print("Virus emerged from the host cell!")
+		GameManager.log_gameplay("Virus emerged from the host cell!")
 
 	transition_type = ""
+
+
+func apply_network_cell_state(state: Dictionary) -> void:
+	if not MultiplayerSession.is_session_active:
+		return
+
+	if MultiplayerSession.is_host or is_dead:
+		return
+
+	inside_cell = bool(state.get("inside_cell", false))
+	is_transitioning = bool(state.get("is_transitioning", false))
+
+	scale = state.get("scale", Vector2.ONE)
+	modulate.a = float(state.get("alpha", 1.0))
+
+	if inside_cell or is_transitioning:
+		velocity = Vector2.ZERO
+		network_movement_input = Vector2.ZERO
+	else:
+		host_cell = null
+		transition_type = ""
+		transition_timer = 0.0
+
+	queue_redraw()

@@ -6,7 +6,7 @@ const UISafeArea := preload("res://scripts/ui_safe_area.gd")
 var _count_label: Label
 var _host_address_label: Label
 var _roster: VBoxContainer
-var _level_option: OptionButton
+var _role_option: OptionButton
 var _start_button: Button
 var _status_label: Label
 var _center: CenterContainer
@@ -17,9 +17,11 @@ var _title_label: Label
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_ui()
-	_populate_levels()
-	MultiplayerSession.roster_changed.connect(_refresh_roster)
-	MultiplayerSession.status_changed.connect(_on_status_changed)
+	_populate_roles()
+	if not MultiplayerSession.roster_changed.is_connected(_refresh_roster):
+		MultiplayerSession.roster_changed.connect(_refresh_roster)
+	if not MultiplayerSession.status_changed.is_connected(_on_status_changed):
+		MultiplayerSession.status_changed.connect(_on_status_changed)
 	get_viewport().size_changed.connect(_fit_to_viewport)
 	_fit_to_viewport()
 	_refresh_roster()
@@ -89,9 +91,14 @@ func _build_ui() -> void:
 	_roster.add_theme_constant_override("separation", 5)
 	roster_panel.add_child(_roster)
 
-	_level_option = OptionButton.new()
-	_level_option.custom_minimum_size.y = 48.0
-	column.add_child(_level_option)
+	_role_option = OptionButton.new()
+	_role_option.custom_minimum_size.y = 48.0
+	_role_option.add_item("Virus", 0)
+	_role_option.set_item_metadata(0, "virus")
+	_role_option.add_item("Dendritic Cell", 1)
+	_role_option.set_item_metadata(1, "dendritic")
+	_role_option.item_selected.connect(_on_role_selected)
+	column.add_child(_role_option)
 
 	_status_label = Label.new()
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -120,24 +127,14 @@ func _fit_to_viewport() -> void:
 	_title_label.add_theme_font_size_override("font_size", maxi(20, roundi(25.0 * minf(panel_width / 520.0, 1.0))))
 
 
-func _populate_levels() -> void:
-	_level_option.clear()
-	for level in GameManager.get_levels():
-		if bool(level.get("locked", false)):
-			continue
-		var scene_path := String(level.get("scene_path", ""))
-		if scene_path.is_empty() or not ResourceLoader.exists(scene_path):
-			continue
-		var level_id := int(level.get("id", 0))
-		_level_option.add_item(String(level.get("name", "LEVEL %d" % level_id)), level_id)
-		_level_option.set_item_metadata(_level_option.item_count - 1, scene_path)
-
-	_level_option.disabled = not MultiplayerSession.is_host
-	_start_button.disabled = not MultiplayerSession.is_host or _level_option.get_item_count() == 0
+func _populate_roles() -> void:
+	_role_option.select(0 if MultiplayerSession.get_local_player_role() == "virus" else 1)
 
 
 func _refresh_roster() -> void:
 	if not is_instance_valid(_roster):
+		return
+	if not MultiplayerSession.is_session_active:
 		return
 
 	for child in _roster.get_children():
@@ -146,23 +143,32 @@ func _refresh_roster() -> void:
 
 	var peer_ids := MultiplayerSession.get_lobby_peer_ids()
 	_count_label.text = "Players: %d / %d" % [peer_ids.size(), MultiplayerSession.MAX_PLAYERS]
+	_role_option.disabled = MultiplayerSession._match_started
 	for peer_id in peer_ids:
 		var player_label := Label.new()
-		player_label.text = "Player %d%s" % [
-			peer_id,
-			" (Host)" if peer_id == 1 else (" (You)" if peer_id == multiplayer.get_unique_id() else ""),
-		]
+		var display_name := MultiplayerSession.get_display_name(peer_id)
+		var role := String(MultiplayerSession.get_player_role(peer_id)).to_upper()
+		if peer_id == 1:
+			display_name += " (Host) - " + role
+		elif peer_id == MultiplayerSession.get_local_peer_id():
+			display_name += " (You) - " + role
+		else:
+			display_name += " - " + role
+		player_label.text = display_name
 		_roster.add_child(player_label)
+	_start_button.disabled = not MultiplayerSession.is_host or not MultiplayerSession.has_valid_role_distribution()
 
 
 func _on_start_pressed() -> void:
-	if not MultiplayerSession.is_host or _level_option.get_item_count() == 0:
+	if not MultiplayerSession.is_host:
 		return
-	var selected_index := _level_option.get_selected()
-	if selected_index < 0:
-		return
-	var scene_path := String(_level_option.get_item_metadata(selected_index))
-	MultiplayerSession.start_match(scene_path)
+	MultiplayerSession.start_match()
+
+
+func _on_role_selected(index: int) -> void:
+	var role := String(_role_option.get_item_metadata(index))
+	if not MultiplayerSession.set_local_player_role(role):
+		_refresh_roster()
 
 
 func _on_status_changed(message: String, is_error: bool) -> void:
@@ -173,6 +179,13 @@ func _on_status_changed(message: String, is_error: bool) -> void:
 		"font_color",
 		Color(1.0, 0.38, 0.38) if is_error else Color(0.82, 0.94, 0.88)
 	)
+
+
+func _exit_tree() -> void:
+	if MultiplayerSession.roster_changed.is_connected(_refresh_roster):
+		MultiplayerSession.roster_changed.disconnect(_refresh_roster)
+	if MultiplayerSession.status_changed.is_connected(_on_status_changed):
+		MultiplayerSession.status_changed.disconnect(_on_status_changed)
 
 
 func _make_button(text: String, accent: bool) -> Button:

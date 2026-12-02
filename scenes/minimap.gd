@@ -26,6 +26,8 @@ const COLOR_TERRAIN := Color(0.34, 0.13, 0.20, 0.95)
 const COLOR_TERRAIN_EDGE := Color(0.78, 0.40, 0.55, 0.9)
 const COLOR_PLAYER := Color(0.45, 1.0, 1.0, 1.0)
 const COLOR_HOST := Color(0.35, 0.90, 0.42, 1.0)
+const COLOR_HOST_REPLICATING := Color("#ffc66d")
+const COLOR_HOST_COMPLETE := Color("#75d7ff")
 const COLOR_NEUTROPHIL := Color(1.0, 0.32, 0.28, 1.0)
 const COLOR_MACROPHAGE := Color(0.74, 0.56, 1.0, 1.0)
 const COLOR_DENDRITIC := Color(1.0, 0.82, 0.28, 1.0)
@@ -147,7 +149,12 @@ func _check_entity_changes() -> bool:
 		player_count = 1
 
 	# Check entity groups
-	var host_cells = get_tree().get_nodes_in_group("uninfected_host_cells")
+	var host_group := (
+		"host_cells"
+		if is_instance_valid(_provider) and _provider.is_in_group("multiplayer_arena")
+		else "uninfected_host_cells"
+	)
+	var host_cells = get_tree().get_nodes_in_group(host_group)
 	var neutrophil_count: int = get_tree().get_nodes_in_group("neutrophils").size()
 	var macrophage_count: int = get_tree().get_nodes_in_group("macrophages").size()
 	var dendritic_count: int = get_tree().get_nodes_in_group("dendritic_cells").size()
@@ -219,7 +226,10 @@ func _draw() -> void:
 		draw_colored_polygon(_cached_mapped_polys[i], COLOR_TERRAIN)
 		draw_polyline(_cached_mapped_edges[i], COLOR_TERRAIN_EDGE, 1.0, true)
 
-	_draw_group_markers("uninfected_host_cells", COLOR_HOST, 2.6, map_rect)
+	if is_instance_valid(_provider) and _provider.is_in_group("multiplayer_arena"):
+		_draw_arena_host_markers(map_rect)
+	else:
+		_draw_group_markers("uninfected_host_cells", COLOR_HOST, 2.6, map_rect)
 	_draw_group_markers("neutrophils", COLOR_NEUTROPHIL, 3.0, map_rect)
 	_draw_group_markers("macrophages", COLOR_MACROPHAGE, 3.4, map_rect)
 	_draw_dendritic_markers(map_rect)
@@ -249,6 +259,26 @@ func _draw_group_markers(
 
 		var marker := _world_to_map((node as Node2D).global_position, map_rect)
 		draw_circle(marker, radius, color)
+
+
+func _draw_arena_host_markers(map_rect: Rect2) -> void:
+	for node in get_tree().get_nodes_in_group("host_cells"):
+		if (
+			not is_instance_valid(node)
+			or not node is Node2D
+			or node.get("eliminated") == true
+		):
+			continue
+		var marker := _world_to_map((node as Node2D).global_position, map_rect)
+		draw_circle(marker, 3.0, _arena_host_marker_color(node))
+
+
+func _arena_host_marker_color(cell: Node) -> Color:
+	if cell.get("arena_objective_complete") == true:
+		return COLOR_HOST_COMPLETE
+	if cell.get("infected") == true:
+		return COLOR_HOST_REPLICATING
+	return COLOR_HOST
 
 
 func _draw_dendritic_markers(map_rect: Rect2) -> void:
@@ -308,17 +338,16 @@ func _draw_unlocked_exit_marker(map_rect: Rect2) -> void:
 
 		var marker := _world_to_map((node as Node2D).global_position, map_rect)
 		var exit_color := Color("#72FF9B")
-		draw_circle(marker, 4.0, exit_color)
-		draw_arc(marker, 8.0, 0.0, TAU, 24, Color.WHITE, 1.8, true)
-		draw_line(marker + Vector2(-3.0, 0.0), marker + Vector2(3.0, 0.0), Color.WHITE, 1.3, true)
-		draw_line(marker + Vector2(0.0, -3.0), marker + Vector2(0.0, 3.0), Color.WHITE, 1.3, true)
+		draw_circle(marker, 10.0, Color(0.035, 0.025, 0.045, 0.96))
+		draw_arc(marker, 10.0, 0.0, TAU, 28, Color.WHITE, 2.0, true)
+		draw_circle(marker, 5.5, exit_color)
 		draw_string(
 			ThemeDB.fallback_font,
-			marker + Vector2(10.0, 3.0),
+			marker + Vector2(13.0, 4.0),
 			"EXIT",
 			HORIZONTAL_ALIGNMENT_LEFT,
 			-1,
-			8,
+			10,
 			Color.WHITE
 		)
 
@@ -327,7 +356,11 @@ func _rebuild_legend_cache() -> void:
 	_cached_legend.clear()
 	if is_instance_valid(get_tree().get_first_node_in_group("player")):
 		_cached_legend.append({"color": COLOR_PLAYER, "label": "YOU"})
-	if not get_tree().get_nodes_in_group("uninfected_host_cells").is_empty():
+	if is_instance_valid(_provider) and _provider.is_in_group("multiplayer_arena"):
+		_cached_legend.append({"color": COLOR_HOST, "label": "HOST CELL"})
+		_cached_legend.append({"color": COLOR_HOST_REPLICATING, "label": "REPLICATING"})
+		_cached_legend.append({"color": COLOR_HOST_COMPLETE, "label": "COMPLETE"})
+	elif not get_tree().get_nodes_in_group("uninfected_host_cells").is_empty():
 		_cached_legend.append({"color": COLOR_HOST, "label": "UNINFECTED HOST"})
 	if not get_tree().get_nodes_in_group("neutrophils").is_empty():
 		_cached_legend.append({"color": COLOR_NEUTROPHIL, "label": "NEUTROPHIL"})
@@ -361,7 +394,11 @@ func _draw_legend() -> void:
 			col = 0
 			row += 1
 
-	var legend_note := "GREEN = UNINFECTED HOST CELL"
+	var legend_note := (
+		"GREEN: OPEN  GOLD: REPLICATING  BLUE: DONE"
+		if is_instance_valid(_provider) and _provider.is_in_group("multiplayer_arena")
+		else "GREEN = UNINFECTED HOST CELL"
+	)
 	draw_string(
 		font,
 		Vector2(INNER_PAD, size.y - 3.0),

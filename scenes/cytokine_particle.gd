@@ -13,6 +13,8 @@ extends Node2D
 
 const TRAIL_POINT_INTERVAL: float = 0.07
 const MAX_TRAIL_POINTS: int = 24
+const MOBILE_TRAIL_POINT_INTERVAL: float = 0.12
+const MOBILE_MAX_TRAIL_POINTS: int = 12
 const FOLLOW_DISTANCE_MIN: float = 28.0
 const FOLLOW_DISTANCE_MAX: float = 65.0
 const FOLLOW_RANGE: float = 190.0
@@ -40,6 +42,14 @@ var _leader_scan_timer: float = 0.0
 var _immune_scan_timer: float = 0.0
 var _detection_scan_timer: float = 0.0
 var _simulation_accumulator: float = 0.0
+var _trail_point_interval: float = TRAIL_POINT_INTERVAL
+var _max_trail_points: int = MAX_TRAIL_POINTS
+
+
+func _ready() -> void:
+	if OS.has_feature("mobile"):
+		_trail_point_interval = MOBILE_TRAIL_POINT_INTERVAL
+		_max_trail_points = MOBILE_MAX_TRAIL_POINTS
 
 
 func setup(origin: Vector2, shared_alerted_ids: Variant = null) -> void:
@@ -296,13 +306,13 @@ func move_with_wall_bouncing(delta: float) -> void:
 func update_trail(delta: float) -> void:
 	trail_timer += delta
 
-	if trail_timer < TRAIL_POINT_INTERVAL:
+	if trail_timer < _trail_point_interval:
 		return
 
-	trail_timer = fmod(trail_timer, TRAIL_POINT_INTERVAL)
+	trail_timer = fmod(trail_timer, _trail_point_interval)
 	trail_points.append(global_position)
 
-	while trail_points.size() > MAX_TRAIL_POINTS:
+	while trail_points.size() > _max_trail_points:
 		trail_points.pop_front()
 
 
@@ -327,14 +337,17 @@ func check_immune_cell_detection() -> void:
 			var immune_id := immune_cell.get_instance_id()
 			if alerted_immune_ids.has(immune_id):
 				continue
+			immune_cell.receive_chemical_alert(
+				source_position,
+				true,
+				alerted_immune_ids
+			)
 			alerted_immune_ids[immune_id] = true
-			immune_cell.receive_chemical_alert(source_position)
 
-			if OS.is_debug_build():
-				print(
-					"Chemical particle alerted an immune cell! Distance: ",
-					distance
-				)
+			GameManager.log_gameplay(
+				"Chemical particle alerted an immune cell! Distance: %.1f",
+				[distance]
+			)
 
 			queue_free()
 			return

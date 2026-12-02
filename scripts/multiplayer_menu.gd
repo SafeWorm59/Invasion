@@ -8,12 +8,14 @@ var _status_label: Label
 var _center: CenterContainer
 var _panel: PanelContainer
 var _title_label: Label
+var _name_input: LineEdit
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_ui()
-	MultiplayerSession.status_changed.connect(_on_status_changed)
+	if not MultiplayerSession.status_changed.is_connected(_on_status_changed):
+		MultiplayerSession.status_changed.connect(_on_status_changed)
 	var previous_error := MultiplayerSession.consume_last_connection_error()
 	if previous_error.is_empty():
 		_status_label.text = "Host a LAN game or enter the PC host's LAN IPv4 address."
@@ -50,6 +52,14 @@ func _build_ui() -> void:
 	_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_title_label.add_theme_font_size_override("font_size", 26)
 	column.add_child(_title_label)
+
+	_name_input = LineEdit.new()
+	_name_input.placeholder_text = "Player name"
+	_name_input.text = GameManager.player_name
+	_name_input.max_length = 16
+	_name_input.text_changed.connect(_on_name_changed)
+	_name_input.custom_minimum_size.y = 48.0
+	column.add_child(_name_input)
 
 	var help := Label.new()
 	help.text = "LAN games use UDP port %d." % MultiplayerSession.PORT
@@ -105,13 +115,27 @@ func _make_button(text: String, accent: bool) -> Button:
 
 
 func _on_host_pressed() -> void:
+	_apply_name()
 	var err := MultiplayerSession.host_game()
 	if err != OK:
 		_on_status_changed("Could not start host (error %d)." % err, true)
 
 
 func _on_join_pressed() -> void:
+	_apply_name()
 	MultiplayerSession.join_game(_ip_input.text.strip_edges())
+
+
+func _on_name_changed(_text: String) -> void:
+	pass
+
+
+func _apply_name() -> void:
+	var validated := GameManager.validate_player_name(_name_input.text)
+	_name_input.text = validated
+	GameManager.set_player_name(validated)
+	if MultiplayerSession.is_session_active:
+		MultiplayerSession.set_local_display_name(validated)
 
 
 func _on_back_pressed() -> void:
@@ -130,3 +154,8 @@ func _on_status_changed(message: String, is_error: bool) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		_on_back_pressed()
+
+
+func _exit_tree() -> void:
+	if MultiplayerSession.status_changed.is_connected(_on_status_changed):
+		MultiplayerSession.status_changed.disconnect(_on_status_changed)

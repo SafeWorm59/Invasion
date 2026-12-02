@@ -3,6 +3,8 @@ extends CharacterBody2D
 signal defeated_signal
 
 const PROJECTILE_SCENE := preload("res://scenes/antibody_projectile.tscn")
+const MINION_RESTRAINT := preload("res://scenes/minion_restraint.gd")
+const RESTRAINT_SCAN_INTERVAL: float = 0.1
 
 @export var patrol_speed: float = 38.0
 @export var detection_range: float = 500.0
@@ -17,9 +19,12 @@ const PROJECTILE_SCENE := preload("res://scenes/antibody_projectile.tscn")
 @export_range(0.0, 60.0, 1.0) var spread_angle_degrees: float = 24.0
 @export var max_health: int = 80
 @export var body_radius: float = 28.0
+@export var required_minions: int = 4
+@export var restraint_radius: float = 80.0
 
 var health: int = 80
 var defeated: bool = false
+var restrained: bool = false
 var has_taken_damage: bool = false
 var player: Node2D = null
 var _home_position := Vector2.ZERO
@@ -28,19 +33,27 @@ var _patrol_wait: float = 0.0
 var _cooldown: float = 0.5
 var _death_timer: float = 0.0
 var _animation_time: float = 0.0
+var _restraint_scan_timer: float = 0.0
 
 
 func _ready() -> void:
 	add_to_group("immune_cells")
 	add_to_group("b_cells")
 	health = max_health
-	player = get_tree().get_first_node_in_group("player") as Node2D
+	player = MultiplayerSession.get_nearest_virus_player(global_position)
 	_home_position = global_position
 	_choose_patrol_target()
 	queue_redraw()
 
 
 func _physics_process(delta: float) -> void:
+	if (
+		MultiplayerSession.is_session_active
+		and not MultiplayerSession.is_host
+		and get_tree().current_scene != null
+		and get_tree().current_scene.is_in_group("multiplayer_arena")
+	):
+		return
 	_animation_time += delta
 	if defeated:
 		_death_timer += delta
@@ -49,9 +62,19 @@ func _physics_process(delta: float) -> void:
 			queue_free()
 		return
 
+	_restraint_scan_timer -= delta
+	if _restraint_scan_timer <= 0.0:
+		_restraint_scan_timer = RESTRAINT_SCAN_INTERVAL
+		update_restraint()
+	if restrained:
+		velocity = Vector2.ZERO
+		move_and_slide()
+		queue_redraw()
+		return
+
 	_cooldown = maxf(_cooldown - delta, 0.0)
 	if not is_instance_valid(player):
-		player = get_tree().get_first_node_in_group("player") as Node2D
+		player = MultiplayerSession.get_nearest_virus_player(global_position)
 
 	if is_instance_valid(player) and player.visible:
 		var distance := global_position.distance_to(player.global_position)
@@ -94,6 +117,9 @@ func _choose_patrol_target() -> void:
 
 
 func _fire_at_player() -> void:
+	update_restraint()
+	if restrained:
+		return
 	if not is_instance_valid(player):
 		return
 	var direction := global_position.direction_to(player.global_position)
@@ -121,6 +147,24 @@ func _fire_at_player() -> void:
 		projectile.set("speed", projectile_speed)
 		projectile.call("setup", shot_direction, projectile_damage, self)
 	_cooldown = attack_cooldown
+
+
+func update_restraint() -> void:
+	var nearby_minions: int = MINION_RESTRAINT.count_nearby_minions(
+		self, restraint_radius
+	)
+	var was_restrained := restrained
+	restrained = nearby_minions >= required_minions
+	if restrained != was_restrained:
+		GameManager.log_gameplay(
+			"[Combat] B cell %s; %d targeted minions."
+			,
+			["restrained" if restrained else "no longer restrained", nearby_minions]
+		)
+
+
+func is_restrained() -> bool:
+	return restrained and not defeated
 
 
 func take_damage(amount: int) -> void:
