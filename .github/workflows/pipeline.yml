@@ -2,7 +2,7 @@ name: Invasion CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, Sertin]
   pull_request:
     branches: [main]
   workflow_dispatch:
