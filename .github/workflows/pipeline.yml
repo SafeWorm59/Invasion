@@ -54,6 +54,8 @@ jobs:
         run: bash scripts/ci/install_godot_linux.sh
       - name: Import project resources
         run: "$GODOT_BIN --headless --path . --editor --quit"
+      - name: Prepare Web export directory
+        run: mkdir -p builds/web
       - name: Export Web preset
         run: "$GODOT_BIN --headless --path . --export-release Web builds/web/index.html"
       - name: Verify exported files
