@@ -13,6 +13,9 @@ var speed: float = 520.0
 var life: float = 0.9
 var elapsed: float = 0.0
 var _trail: Array[Vector2] = []
+var _render_accumulator: float = 0.0
+var _render_interval: float = 1.0 / 60.0
+var _max_trail_points: int = 8
 
 const COLOR_CORE := Color(1.0, 0.86, 0.28, 1.0)
 const COLOR_GLOW := Color(1.0, 0.72, 0.12, 1.0)
@@ -22,6 +25,9 @@ func setup(origin: Vector2, destination: Vector2) -> void:
 	global_position = origin
 	target = destination
 	z_index = 40
+	if OS.has_feature("mobile"):
+		_render_interval = 1.0 / 30.0
+		_max_trail_points = 5
 
 
 func _process(delta: float) -> void:
@@ -34,10 +40,13 @@ func _process(delta: float) -> void:
 		global_position += dir.normalized() * speed * delta * (1.0 - t * 0.6)
 
 	_trail.push_front(global_position)
-	if _trail.size() > 8:
-		_trail.resize(8)
+	if _trail.size() > _max_trail_points:
+		_trail.resize(_max_trail_points)
 
-	queue_redraw()
+	_render_accumulator += delta
+	if _render_accumulator >= _render_interval:
+		_render_accumulator = 0.0
+		queue_redraw()
 
 	if t >= 1.0:
 		queue_free()

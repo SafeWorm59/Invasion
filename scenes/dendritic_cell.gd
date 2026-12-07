@@ -351,6 +351,7 @@ func _notify_immune_cells(target_position: Vector2) -> void:
 			var signal_node := ALERT_SIGNAL.new() as Node2D
 			get_tree().current_scene.add_child(signal_node)
 			signal_node.setup(global_position, cell.global_position)
+			MultiplayerSession.sync_alert_signal_visual(global_position, cell.global_position)
 			if cell.has_method("receive_chemical_alert"):
 				cell.receive_chemical_alert(target_position, false)
 				alerted_ids[cell.get_instance_id()] = true
@@ -453,6 +454,7 @@ func _release_cytokine_alert_trails(alerted_ids: Dictionary) -> void:
 	if main_scene == null:
 		return
 
+	MultiplayerSession.sync_cytokine_visual(global_position, CYTOKINE_PARTICLE_COUNT)
 	for i in range(CYTOKINE_PARTICLE_COUNT):
 		var particle := CYTOKINE_PARTICLE_SCRIPT.new() as Node2D
 		main_scene.add_child(particle)
@@ -481,6 +483,7 @@ func _broadcast_to_immune_cells(intruder_pos: Vector2) -> Dictionary:
 		get_tree().current_scene.add_child(signal_node)
 		if signal_node.has_method("setup"):
 			signal_node.setup(global_position, cell.global_position)
+			MultiplayerSession.sync_alert_signal_visual(global_position, cell.global_position)
 
 		if cell.has_method("receive_chemical_alert"):
 			cell.receive_chemical_alert(intruder_pos, false)
@@ -552,7 +555,16 @@ func update_restraint() -> void:
 		queue_redraw()
 
 
+var _last_player_restraint_check_msec: int = -1000
+
+
 func is_restrained() -> bool:
+	if player_controlled and not defeated:
+		if not MultiplayerSession.is_session_active or MultiplayerSession.is_host:
+			var now := Time.get_ticks_msec()
+			if now - _last_player_restraint_check_msec >= 100:
+				_last_player_restraint_check_msec = now
+				update_restraint()
 	return restrained and not defeated
 
 

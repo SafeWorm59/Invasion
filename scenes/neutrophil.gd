@@ -718,6 +718,7 @@ func release_death_chemical_alert(
 		return
 
 	var alerted_ids: Dictionary = {}
+	MultiplayerSession.sync_cytokine_visual(origin, DEATH_CYTOKINE_PARTICLE_COUNT)
 	for i in range(DEATH_CYTOKINE_PARTICLE_COUNT):
 		var particle := CYTOKINE_PARTICLE_SCRIPT.new() as Node2D
 

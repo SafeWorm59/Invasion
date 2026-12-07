@@ -1,0 +1,44 @@
+name: Invasion deployment
+
+on:
+  workflow_run:
+    workflows: ["Invasion CI"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: invasion-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy successful main build
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch == 'main'
+    runs-on: [self-hosted, linux, invasion-deploy]
+    timeout-minutes: 15
+    steps:
+      - name: Check out the tested main commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - name: Download Web export from the completed CI run
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: invasion-web-${{ github.event.workflow_run.head_sha }}
+          path: builds/web/
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Build, deploy, and health-check commit image
+        run: bash scripts/deploy/deploy.sh "$COMMIT_SHA" "$GITHUB_WORKSPACE/builds/web"
+        env:
+          COMMIT_SHA: ${{ github.event.workflow_run.head_sha }}
+          INVASION_DEPLOY_DIR: ${{ vars.INVASION_DEPLOY_DIR }}
+          INVASION_HTTP_PORT: ${{ vars.INVASION_HTTP_PORT }}

@@ -13,8 +13,8 @@ extends Node2D
 
 const TRAIL_POINT_INTERVAL: float = 0.07
 const MAX_TRAIL_POINTS: int = 24
-const MOBILE_TRAIL_POINT_INTERVAL: float = 0.12
-const MOBILE_MAX_TRAIL_POINTS: int = 12
+const MOBILE_TRAIL_POINT_INTERVAL: float = 0.15
+const MOBILE_MAX_TRAIL_POINTS: int = 8
 const FOLLOW_DISTANCE_MIN: float = 28.0
 const FOLLOW_DISTANCE_MAX: float = 65.0
 const FOLLOW_RANGE: float = 190.0
@@ -23,6 +23,8 @@ const TARGET_SCAN_INTERVAL: float = 0.25
 const LEADER_SCAN_INTERVAL: float = 0.5
 const DETECTION_SCAN_INTERVAL: float = 0.15
 
+var _mobile_rendering: bool = OS.has_feature("mobile")
+var visual_only: bool = false
 var source_position: Vector2 = Vector2.ZERO
 var travel_direction: Vector2 = Vector2.RIGHT
 var remaining_lifetime: float = 12.0
@@ -152,6 +154,13 @@ func _physics_process(delta: float) -> void:
 	_simulation_accumulator = 0.0
 	movement_phase += simulation_delta
 
+	if visual_only:
+		travel_direction = travel_direction.rotated(sin(movement_phase * 2.0) * simulation_delta * 0.35)
+		global_position += travel_direction * personal_speed * simulation_delta
+		update_trail(simulation_delta)
+		queue_redraw()
+		return
+
 	var desired_direction: Vector2 = travel_direction
 
 	if is_leader:
@@ -277,6 +286,7 @@ func move_with_wall_bouncing(delta: float) -> void:
 		var hit_position: Vector2 = collision["position"]
 		var normal: Vector2 = collision["normal"]
 
+		var position_before_collision := global_position
 		global_position = hit_position + normal * 2.0
 
 		var reflected_direction: Vector2 = travel_direction.bounce(
@@ -289,7 +299,7 @@ func move_with_wall_bouncing(delta: float) -> void:
 		travel_direction = reflected_direction
 
 		var remaining_fraction: float = clampf(
-			1.0 - global_position.distance_to(hit_position)
+			1.0 - position_before_collision.distance_to(hit_position)
 				/ maxf(remaining_motion.length(), 0.001),
 			0.0,
 			1.0
@@ -365,7 +375,7 @@ func _draw() -> void:
 			end_point,
 			Color(1.0, 0.72, 0.12, progress * 0.55),
 			1.0 + progress * 1.5,
-			true
+			not _mobile_rendering
 		)
 
 	var glow_color := Color(1.0, 0.75, 0.1, 0.22)
@@ -383,3 +393,17 @@ func _draw() -> void:
 		particle_size * 0.4,
 		Color("#fffbe0")
 	)
+
+
+func setup_visual(origin: Vector2, direction: Vector2) -> void:
+	visual_only = true
+	source_position = origin
+	global_position = origin
+	travel_direction = direction.normalized()
+	remaining_lifetime = 4.0
+	personal_speed = particle_speed * randf_range(0.85, 1.15)
+	particle_size = 3.0 if OS.has_feature("mobile") else 2.5
+	z_index = 35
+	trail_points.clear()
+	trail_points.append(global_position)
+	queue_redraw()

@@ -2,6 +2,7 @@
 extends CanvasLayer
 
 const Minimap := preload("res://scenes/minimap.gd")
+const LungsMap := preload("res://scenes/lungs_map.gd")
 const MobileControls := preload("res://scenes/mobile_controls.gd")
 const UISafeArea := preload("res://scripts/ui_safe_area.gd")
 const FOLLOW_ICON: Texture2D = preload("res://assets/ui/follow.svg")
@@ -10,7 +11,8 @@ const DEFEND_ICON: Texture2D = preload("res://assets/ui/defend.svg")
 const JOIN_ATTACK_ICON: Texture2D = preload("res://assets/ui/join_attack.svg")
 const ENEMY_GROUPS: Array[String] = ["immune_cells", "nkt_cells"]
 const CONTEXT_SCAN_INTERVAL: float = 0.1
-const DIAGNOSTICS_UPDATE_INTERVAL: float = 0.5
+const DIAGNOSTICS_UPDATE_INTERVAL: float = 2.0
+const PERFORMANCE_SAMPLE_WINDOW_SECONDS: float = 2.0
 
 @export var performance_diagnostics_enabled: bool = false
 
@@ -54,6 +56,12 @@ var _exit_direction_update_timer: float = 0.0
 var _performance_panel: PanelContainer
 var _performance_label: Label
 var _diagnostics_update_timer: float = 0.0
+var _diagnostic_elapsed: float = 0.0
+var _diagnostic_frame_times: Array[float] = []
+var _diagnostic_process_times: Array[float] = []
+var _diagnostic_physics_times: Array[float] = []
+var _diagnostic_draw_calls: Array[float] = []
+var _performance_toggle_button: Button
 var _teammate_panel: PanelContainer
 var _teammate_rows: VBoxContainer
 var _low_health_vignette: Node
@@ -204,11 +212,16 @@ func _fit_to_safe_area() -> void:
 			safe_rect.end.x - viewport_size.x - 16.0
 		)
 		_performance_panel.offset_left = (
-			_performance_panel.offset_right - 260.0
+			_performance_panel.offset_right - 370.0
 		)
 		_performance_panel.offset_top = safe_rect.position.y + 310.0
 		_performance_panel.offset_bottom = (
-			_performance_panel.offset_top + 96.0
+			_performance_panel.offset_top + 150.0
+		)
+	if is_instance_valid(_performance_toggle_button):
+		_performance_toggle_button.position = Vector2(
+			safe_rect.end.x - 94.0,
+			safe_rect.position.y + 268.0
 		)
 
 	if is_instance_valid(notification_box):
@@ -241,6 +254,7 @@ func _create_teammate_health_panel() -> void:
 	margin.add_child(_teammate_rows)
 	_refresh_teammate_health()
 	MultiplayerSession.roster_changed.connect(_refresh_teammate_health)
+	MultiplayerSession.roster_changed.connect(_refresh_local_network_health)
 
 
 func _refresh_teammate_health() -> void:
@@ -1088,9 +1102,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		):
 			return
 		performance_diagnostics_enabled = not performance_diagnostics_enabled
-		if is_instance_valid(_performance_panel):
-			_performance_panel.visible = performance_diagnostics_enabled
-		_diagnostics_update_timer = 0.0
+		_set_performance_diagnostics_enabled(performance_diagnostics_enabled)
 		get_viewport().set_input_as_handled()
 		return
 
@@ -1145,6 +1157,19 @@ func _process(delta: float) -> void:
 
 	if not performance_diagnostics_enabled:
 		return
+	_diagnostic_elapsed += delta
+	_diagnostic_frame_times.append(delta * 1000.0)
+	_diagnostic_process_times.append(
+		Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+	)
+	_diagnostic_physics_times.append(
+		Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
+	)
+	_diagnostic_draw_calls.append(
+		float(Performance.get_monitor(
+			Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME
+		))
+	)
 
 	_diagnostics_update_timer -= delta
 	if _diagnostics_update_timer <= 0.0:
@@ -1227,10 +1252,23 @@ func _create_performance_diagnostics() -> void:
 	)
 	_performance_panel.add_child(_performance_label)
 	add_child(_performance_panel)
+	if OS.has_feature("mobile"):
+		_performance_toggle_button = Button.new()
+		_performance_toggle_button.name = "PerformanceDiagnosticsToggle"
+		_performance_toggle_button.text = "PERF"
+		_performance_toggle_button.custom_minimum_size = Vector2(74.0, 38.0)
+		_performance_toggle_button.pressed.connect(
+			_toggle_performance_diagnostics
+		)
+		add_child(_performance_toggle_button)
+	_fit_to_safe_area()
+	_set_performance_diagnostics_enabled(performance_diagnostics_enabled)
 
 
 func _update_performance_diagnostics() -> void:
 	if not is_instance_valid(_performance_label):
+		return
+	if _diagnostic_frame_times.is_empty() or _diagnostic_elapsed <= 0.0:
 		return
 
 	var enemy_count: int = (
@@ -1241,26 +1279,110 @@ func _update_performance_diagnostics() -> void:
 	var particle_count: int = (
 		get_tree().get_nodes_in_group("cytokine_particles").size()
 	)
-	var frame_time_ms: float = (
-		Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
-	)
 	var memory_mb: float = (
 		Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0
 	)
+	var sorted_frames := _diagnostic_frame_times.duplicate()
+	sorted_frames.sort()
+	var sorted_process := _diagnostic_process_times.duplicate()
+	sorted_process.sort()
+	var sorted_physics := _diagnostic_physics_times.duplicate()
+	sorted_physics.sort()
+	var average_fps := float(_diagnostic_frame_times.size()) / _diagnostic_elapsed
+	var draw_calls_average := _mean(_diagnostic_draw_calls)
+	var draw_calls_peak := _max_sample(_diagnostic_draw_calls)
+	var map_diagnostics := LungsMap.consume_performance_diagnostics()
+	var geometry_rate := (
+		float(map_diagnostics.geometry_queries) / _diagnostic_elapsed
+	)
+	var route_rate := (
+		float(map_diagnostics.route_requests) / _diagnostic_elapsed
+	)
+	var active_nodes := int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
+	var active_bodies := int(Performance.get_monitor(Performance.PHYSICS_2D_ACTIVE_OBJECTS))
+	var render_memory_mb := (
+		float(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED))
+		/ 1048576.0
+	)
 
 	_performance_label.text = (
-		"FPS: %d  Frame: %.2f ms\n"
-		+ "Enemies: %d  Minions: %d\n"
-		+ "Cytokine particles: %d\n"
-		+ "Memory: %.1f MB"
+		"FPS avg/now: %.1f/%d  frame ms p50/p90/p99: %.1f/%.1f/%.1f\n"
+		+ "Process/physics ms: %.2f/%.2f  draw calls avg/peak: %.0f/%.0f\n"
+		+ "Nodes/bodies: %d/%d  memory static/render MB: %.0f/%.0f\n"
+		+ "Immune/minion/chemical: %d/%d/%d\n"
+		+ "Lung routes/s: %.1f  geometry queries/s: %.0f"
 	) % [
+		average_fps,
 		Engine.get_frames_per_second(),
-		frame_time_ms,
+		_percentile(sorted_frames, 0.50),
+		_percentile(sorted_frames, 0.90),
+		_percentile(sorted_frames, 0.99),
+		_mean(sorted_process),
+		_mean(sorted_physics),
+		draw_calls_average,
+		draw_calls_peak,
+		active_nodes,
+		active_bodies,
+		memory_mb,
+		render_memory_mb,
 		enemy_count,
 		minion_count,
 		particle_count,
-		memory_mb,
+		route_rate,
+		geometry_rate,
 	]
+	_diagnostic_elapsed = 0.0
+	_diagnostic_frame_times.clear()
+	_diagnostic_process_times.clear()
+	_diagnostic_physics_times.clear()
+	_diagnostic_draw_calls.clear()
+
+
+func _toggle_performance_diagnostics() -> void:
+	performance_diagnostics_enabled = not performance_diagnostics_enabled
+	_set_performance_diagnostics_enabled(performance_diagnostics_enabled)
+
+
+func _set_performance_diagnostics_enabled(enabled: bool) -> void:
+	performance_diagnostics_enabled = enabled
+	if is_instance_valid(_performance_panel):
+		_performance_panel.visible = enabled
+	if is_instance_valid(_performance_toggle_button):
+		_performance_toggle_button.text = "PERF ON" if enabled else "PERF"
+	LungsMap.set_performance_diagnostics_enabled(enabled)
+	_diagnostics_update_timer = DIAGNOSTICS_UPDATE_INTERVAL
+	_diagnostic_elapsed = 0.0
+	_diagnostic_frame_times.clear()
+	_diagnostic_process_times.clear()
+	_diagnostic_physics_times.clear()
+	_diagnostic_draw_calls.clear()
+
+
+func _mean(samples: Array[float]) -> float:
+	if samples.is_empty():
+		return 0.0
+	var total := 0.0
+	for sample in samples:
+		total += sample
+	return total / float(samples.size())
+
+
+func _max_sample(samples: Array[float]) -> float:
+	var result := 0.0
+	for sample in samples:
+		result = maxf(result, sample)
+	return result
+
+
+func _percentile(sorted_samples: Array[float], percentile: float) -> float:
+	if sorted_samples.is_empty():
+		return 0.0
+	var index := clampi(
+		ceili(float(sorted_samples.size()) * percentile) - 1,
+		0,
+		sorted_samples.size() - 1
+	)
+	return sorted_samples[index]
 
 
 func _health_color(current: int, maximum: int) -> Color:
@@ -1610,3 +1732,22 @@ func _show_multiplayer_match_result(winning_role: String) -> void:
 	panel.add_child(leave_button)
 
 	get_tree().paused = true
+
+
+func _refresh_local_network_health() -> void:
+	if not MultiplayerSession.is_session_active:
+		return
+
+	var peer_id := multiplayer.get_unique_id()
+	var state := MultiplayerSession.get_player_health(peer_id)
+
+	if not state.has("health"):
+		return
+
+	var maximum := maxi(int(state.get("max_health", 100)), 1)
+	var current := clampi(int(state.get("health", maximum)), 0, maximum)
+
+	if bool(state.get("defeated", false)):
+		current = 0
+
+	update_player_health(current, maximum)

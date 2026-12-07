@@ -98,6 +98,9 @@ var _lobes: Array[Dictionary] = []
 var _pseudopods: Array[Dictionary] = []
 const MEMBRANE_SEGMENTS: int = 36
 var _cached_outline: PackedVector2Array = PackedVector2Array()
+var _cached_inner_outline: PackedVector2Array = PackedVector2Array()
+var _cached_rim_outline: PackedVector2Array = PackedVector2Array()
+var _derived_outline_dirty: bool = true
 var _membrane_update_timer: float = 0.0
 
 # Engulfment state.
@@ -139,6 +142,7 @@ func _ready() -> void:
 	patrol_origin = global_position
 	choose_next_patrol_target()
 	_cached_outline = _membrane_outline(1.0)
+	_derived_outline_dirty = true
 	queue_redraw()
 
 
@@ -156,6 +160,7 @@ func _physics_process(delta: float) -> void:
 	if _membrane_update_timer <= 0.0 or attack_active or engulf_active:
 		_membrane_update_timer = 0.033
 		_cached_outline = _membrane_outline(1.0)
+		_derived_outline_dirty = true
 		queue_redraw()
 
 	if pending_chemical_alert:
@@ -733,14 +738,16 @@ func _draw() -> void:
 	# Filmy outer edge, filled cytoplasm, then a soft inner core.
 	draw_colored_polygon(outline, MEMBRANE_COLOR)
 
-	var inner := PackedVector2Array()
-	for point in outline:
-		inner.append(point * 0.8)
-	draw_colored_polygon(inner, MEMBRANE_INNER)
+	if _derived_outline_dirty or _cached_outline.size() < 3:
+		_cached_inner_outline = PackedVector2Array()
+		for point in outline:
+			_cached_inner_outline.append(point * 0.8)
+		_cached_rim_outline = outline.duplicate()
+		_cached_rim_outline.append(outline[0])
+		_derived_outline_dirty = false
 
-	var rim := outline.duplicate()
-	rim.append(outline[0])
-	draw_polyline(rim, MEMBRANE_EDGE, 2.0, true)
+	draw_colored_polygon(_cached_inner_outline, MEMBRANE_INNER)
+	draw_polyline(_cached_rim_outline, MEMBRANE_EDGE, 2.0, true)
 
 	if attack_active or engulf_active:
 		_draw_reaching()
@@ -915,6 +922,7 @@ func release_death_chemical_alert(
 		return
 
 	var alerted_ids: Dictionary = {}
+	MultiplayerSession.sync_cytokine_visual(origin, DEATH_CYTOKINE_PARTICLE_COUNT)
 	for i in range(DEATH_CYTOKINE_PARTICLE_COUNT):
 		var particle := CYTOKINE_PARTICLE_SCRIPT.new() as Node2D
 

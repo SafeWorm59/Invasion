@@ -12,6 +12,7 @@ var _counted_neutrophil_ids: Dictionary = {}
 
 func _ready() -> void:
 	add_to_group("level_manager")
+	_create_level_background()
 
 	level_exit.set_exit_locked(true)
 
@@ -167,3 +168,17 @@ func _on_cancel_pressed() -> void:
 
 func transition_to_main_menu() -> void:
 	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+
+
+func _create_level_background() -> void:
+	var background := Polygon2D.new()
+	background.name = "LevelBackground"
+	background.polygon = PackedVector2Array([
+		Vector2(-10000, -10000),
+		Vector2(10000, -10000),
+		Vector2(10000, 10000),
+		Vector2(-10000, 10000)
+	])
+	background.color = Color("#21121C")
+	background.z_index = -100
+	add_child(background)

@@ -191,3 +191,6 @@ func _close_dialog() -> void:
 
 func transition_to_main_menu() -> void:
 	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+
+func is_valid_navigation_position(point: Vector2, clearance: float = 0.0) -> bool:
+	return Map.walkable(point, maxf(clearance, 0.0))

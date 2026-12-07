@@ -2,6 +2,7 @@
 extends StaticBody2D
 
 @export var wall_thickness: float = 16.0
+var _playable_polygons: Array[PackedVector2Array] = []
 
 @onready var floor_polygon: Polygon2D = get_node("../Floor")
 @onready var pocket_polygon: Polygon2D = get_node("../Pocket1")
@@ -23,6 +24,7 @@ func _ready() -> void:
 	for child in get_children():
 		child.queue_free()
 
+	_playable_polygons = merged_polygons
 	for outline in merged_polygons:
 		_create_boundary(outline)
 
@@ -58,3 +60,13 @@ func _create_boundary(points: PackedVector2Array) -> void:
 		wall.rotation = edge.angle()
 
 		add_child(wall)
+
+
+func is_inside_playable_area(world_position: Vector2) -> bool:
+	var local_position := to_local(world_position)
+
+	for polygon in _playable_polygons:
+		if Geometry2D.is_point_in_polygon(local_position, polygon):
+			return true
+
+	return false

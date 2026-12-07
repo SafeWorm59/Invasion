@@ -52,7 +52,9 @@ func _run() -> void:
 	var music_manager := get_root().get_node_or_null("MusicManager")
 	if is_instance_valid(music_manager):
 		music_manager.call("_release_audio_resources")
-		await create_timer(0.2).timeout
+		await create_timer(0.5, true).timeout
+		await process_frame
+		await process_frame
 	if _failures.is_empty():
 		print("MULTIPLAYER_ARENA_OBJECTIVE_TESTS=PASS")
 		quit(0)

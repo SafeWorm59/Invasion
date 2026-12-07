@@ -7,7 +7,7 @@ enum CommandMode {
 	DEFEND
 }
 
-const ENEMY_GROUPS: Array[String] = ["immune_cells", "nkt_cells"]
+const ENEMY_GROUPS: Array[String] = ["immune_cells", "nkt_cells", "dendritic_players"]
 const DEFEND_ALERT_RADIUS: float = 300.0
 const DEFEND_CHASE_RADIUS: float = 160.0
 const CAPTURE_SLOT_SCAN_INTERVAL: float = 0.25
@@ -75,12 +75,19 @@ var _cached_defend_target: Node2D = null
 var _navigation_target: Vector2 = Vector2.ZERO
 var _resolved_navigation_target: Vector2 = Vector2.ZERO
 var _navigation_target_refresh_timer: float = 0.0
+var _navigation_steering_target: Vector2 = Vector2.ZERO
+var _lungs_navigation_route: PackedVector2Array = PackedVector2Array()
+var _lungs_navigation_waypoint_index: int = 0
+var _has_navigation_target: bool = false
+var _last_valid_navigation_position: Vector2 = Vector2.ZERO
+var _has_last_valid_navigation_position: bool = false
 var _navigation_stuck_timer: float = 0.0
 var _navigation_avoidance_timer: float = 0.0
 var _navigation_avoidance_direction: Vector2 = Vector2.ZERO
 var _navigation_avoidance_side: float = 1.0
 var _separation_scan_timer: float = 0.0
 var _separation_steering: Vector2 = Vector2.ZERO
+var _clearance_query := PhysicsShapeQueryParameters2D.new()
 
 var dying: bool = false
 var being_engulfed: bool = false
@@ -111,6 +118,9 @@ func _ready() -> void:
 	player = _resolve_owner_player()
 
 	_assign_distinct_formation_offset()
+	var scan_phase := float(get_instance_id() % 16) / 16.0
+	_separation_scan_timer = scan_phase * SEPARATION_SCAN_INTERVAL
+	_navigation_target_refresh_timer = 0.0
 
 	if (
 		MultiplayerSession.is_session_active
@@ -123,6 +133,18 @@ func _ready() -> void:
 	else:
 		collision_layer = 2
 		collision_mask = 1
+	var scene := get_tree().current_scene
+	if (
+		is_instance_valid(scene)
+		and scene.has_method("is_valid_navigation_position")
+		and bool(scene.call(
+			"is_valid_navigation_position",
+			global_position,
+			minion_radius + 2.0
+		))
+	):
+		_last_valid_navigation_position = global_position
+		_has_last_valid_navigation_position = true
 	queue_redraw()
 
 
@@ -135,20 +157,45 @@ func _resolve_owner_player() -> Node2D:
 
 
 func _assign_distinct_formation_offset() -> void:
-	var owned_minions: Array[Node2D] = []
+	var occupied_slots: Dictionary = {}
+
 	for node in get_tree().get_nodes_in_group("minions"):
 		if not is_instance_valid(node) or node == self:
 			continue
-		if source_cell != null and node.get("source_cell") == source_cell:
-			owned_minions.append(node)
-		elif owner_peer_id >= 0 and int(node.get("owner_peer_id")) == owner_peer_id:
-			owned_minions.append(node)
 
-	var index := owned_minions.size()
-	var radius := 38.0
-	if index > 0:
-		radius = 38.0 + float((index - 1) / 8) * 22.0
-	var angle := TAU * float(index) / 10.0
+		if node.get("dying") == true:
+			continue
+
+		var same_owner: bool = false
+
+		if owner_peer_id >= 0:
+			same_owner = int(node.get("owner_peer_id")) == owner_peer_id
+		elif is_instance_valid(player):
+			same_owner = node.get("player") == player
+		elif is_instance_valid(source_cell):
+			same_owner = node.get("source_cell") == source_cell
+
+		if not same_owner:
+			continue
+
+		var slot: Variant = node.get_meta("follow_formation_slot", -1)
+
+		if int(slot) >= 0:
+			occupied_slots[int(slot)] = true
+
+	var slot_index: int = 0
+
+	while occupied_slots.has(slot_index):
+		slot_index += 1
+
+	set_meta("follow_formation_slot", slot_index)
+
+	var ring: int = floori(float(slot_index) / 8.0)
+	var ring_slot: int = slot_index % 8
+	var radius: float = 38.0 + float(ring) * 26.0
+	var angle: float = TAU * float(ring_slot) / 8.0
+	angle += float(ring % 2) * PI / 8.0
+
 	formation_offset = Vector2(cos(angle), sin(angle)) * radius
 
 
@@ -210,6 +257,7 @@ func set_command(
 
 	_update_restraint_for_target(previous_capture_target)
 	_update_restraint_for_target(capture_target)
+	_reset_cached_navigation()
 	queue_redraw()
 
 
@@ -242,6 +290,7 @@ func set_capture_target(target_node: Node2D) -> void:
 
 	_update_restraint_for_target(previous_capture_target)
 	_update_restraint_for_target(capture_target)
+	_reset_cached_navigation()
 	GameManager.log_gameplay("Minion assigned shared capture target.")
 
 
@@ -466,34 +515,100 @@ func _physics_process(delta: float) -> void:
 	if _separation_scan_timer <= 0.0:
 		_update_lightweight_separation()
 		_separation_scan_timer = SEPARATION_SCAN_INTERVAL
-	velocity += _separation_steering
+	if velocity.length_squared() > 1.0:
+		velocity = (velocity + _separation_steering).limit_length(follow_speed)
+	else:
+		velocity = _separation_steering * 0.25
 
 	var movement_start := global_position
+	var intended_velocity := velocity
+	var scene := get_tree().current_scene
+	var anatomical_guard := is_instance_valid(scene) and scene.has_method("is_valid_navigation_position")
+
+	if anatomical_guard:
+		var clearance := minion_radius + 2.0
+		var start_is_valid := bool(scene.call(
+			"is_valid_navigation_position",
+			movement_start,
+			clearance
+		))
+		if not start_is_valid:
+			var recovery_limit := maxf(follow_speed * delta * 2.0, minion_radius * 2.0)
+			if (
+				_has_last_valid_navigation_position
+				and movement_start.distance_to(_last_valid_navigation_position)
+					<= recovery_limit
+				and bool(scene.call(
+					"is_valid_navigation_position",
+					_last_valid_navigation_position,
+					clearance
+				))
+			):
+				global_position = _last_valid_navigation_position
+			velocity = Vector2.ZERO
+			return
+		_last_valid_navigation_position = movement_start
+		_has_last_valid_navigation_position = true
+		_validate_anatomical_movement(scene, delta)
+
 	move_and_slide()
-	_update_navigation_recovery(delta, movement_start)
+
+	if anatomical_guard:
+		if (
+			not bool(scene.call(
+				"is_valid_navigation_position",
+				global_position,
+				minion_radius + 2.0
+			))
+			or not _is_anatomical_segment_clear(
+				scene,
+				movement_start,
+				global_position,
+				minion_radius + 2.0
+			)
+		):
+			global_position = movement_start
+			velocity = Vector2.ZERO
+		else:
+			_last_valid_navigation_position = global_position
+
+	_update_navigation_recovery(delta, movement_start, intended_velocity)
 
 
 func _update_lightweight_separation() -> void:
 	var separation := Vector2.ZERO
-	var checked := 0
+	var checked: int = 0
+	var origin := global_position
+	var separation_radius_squared := SEPARATION_DISTANCE * SEPARATION_DISTANCE
+
 	for node in get_tree().get_nodes_in_group("minions"):
 		if checked >= 24:
 			break
+
 		if not is_instance_valid(node) or node == self or node.get("dying") == true:
 			continue
+
 		if owner_peer_id >= 0 and int(node.get("owner_peer_id")) != owner_peer_id:
 			continue
-		var offset: Vector2 = global_position - node.global_position
-		var distance := offset.length()
-		if distance <= 0.001:
+
+		checked += 1
+
+		var offset: Vector2 = origin - node.global_position
+		var distance_squared := offset.length_squared()
+
+		if distance_squared >= separation_radius_squared:
+			continue
+
+		if distance_squared <= 0.000001:
 			var stable_angle := float(get_instance_id() % 360) * TAU / 360.0
 			separation += Vector2.RIGHT.rotated(stable_angle)
-		elif distance < SEPARATION_DISTANCE:
-			separation += offset.normalized() * (
+		else:
+			var distance := sqrt(distance_squared)
+			separation += (offset / distance) * (
 				SEPARATION_STRENGTH * (SEPARATION_DISTANCE - distance)
-					/ SEPARATION_DISTANCE
+				/ SEPARATION_DISTANCE
 			)
-		checked += 1
+
 	_separation_steering = separation.limit_length(SEPARATION_STRENGTH)
 
 
@@ -516,6 +631,7 @@ func _return_from_capture_target() -> void:
 	if command_mode == CommandMode.FOLLOW:
 		GameManager.log_gameplay("Minion returning to the player.")
 	_update_restraint_for_target(previous_target)
+	_reset_cached_navigation()
 
 
 func follow_player() -> void:
@@ -538,6 +654,7 @@ func capture_behavior(delta: float) -> void:
 
 	var slot_position: Vector2 = get_capture_slot_position()
 	move_toward_position(slot_position, 5.0)
+
 
 	if (
 		capture_target.has_method("is_restrained")
@@ -788,7 +905,10 @@ func defend_position_behavior(delta: float) -> void:
 		var distance_to_threat := global_position.distance_to(
 			threat.global_position
 		)
-		if distance_to_threat > surround_distance + 30.0:
+		var engagement_distance := surround_distance + 30.0
+		if threat.is_in_group("dendritic_players"):
+			engagement_distance = minf(engagement_distance, maxf(0.0, float(threat.get("restraint_radius")) - 6.0))
+		if distance_to_threat > engagement_distance:
 			move_toward_position(pursuit_position, 8.0)
 		else:
 			velocity = Vector2.ZERO
@@ -916,6 +1036,7 @@ func _is_valid_defend_target(candidate: Node2D) -> bool:
 		and (
 			candidate.is_in_group("immune_cells")
 			or candidate.is_in_group("nkt_cells")
+			or candidate.is_in_group("dendritic_players")
 		)
 		and candidate.get("defeated") != true
 		and candidate.has_method("take_damage")
@@ -936,10 +1057,12 @@ func move_toward_position(
 	stop_distance: float
 ) -> void:
 	target_position = _clamp_to_playable_bounds(target_position)
-	if (
-		_navigation_target_refresh_timer <= 0.0
-		or _resolved_navigation_target.distance_to(target_position) > 48.0
-	):
+	var target_changed := (
+		not _has_navigation_target
+		or _navigation_target.distance_squared_to(target_position) > 2304.0
+	)
+	if _navigation_target_refresh_timer <= 0.0 or target_changed:
+		var previous_resolved_target := _resolved_navigation_target
 		_navigation_target = target_position
 		_resolved_navigation_target = find_clear_position(
 			target_position,
@@ -947,23 +1070,93 @@ func move_toward_position(
 			minion_radius * 1.5
 		)
 		_navigation_target_refresh_timer = NAVIGATION_TARGET_REFRESH_INTERVAL
-	else:
-		_navigation_target = target_position
+		if target_changed or previous_resolved_target.distance_to(
+			_resolved_navigation_target
+		) > 48.0:
+			_update_lungs_navigation_route()
+		elif _lungs_navigation_route.is_empty():
+			_navigation_steering_target = _resolved_navigation_target
+		_has_navigation_target = true
 
 	var distance_to_target: float = global_position.distance_to(
 		_resolved_navigation_target
 	)
 
 	if distance_to_target > stop_distance:
+		var direction_target := _navigation_steering_target
+		if not _lungs_navigation_route.is_empty():
+			while (
+				_lungs_navigation_waypoint_index
+				< _lungs_navigation_route.size() - 1
+				and global_position.distance_to(
+					_lungs_navigation_route[_lungs_navigation_waypoint_index]
+				) <= 18.0
+			):
+				_lungs_navigation_waypoint_index += 1
+			direction_target = _lungs_navigation_route[
+				_lungs_navigation_waypoint_index
+			]
 		var direction: Vector2 = (
 			_navigation_avoidance_direction
 			if _navigation_avoidance_timer > 0.0
 				and _navigation_avoidance_direction.length_squared() > 0.001
-			else global_position.direction_to(_resolved_navigation_target)
+			else global_position.direction_to(direction_target)
 		)
 		velocity = direction * follow_speed
 	else:
 		velocity = Vector2.ZERO
+
+
+func _is_anatomical_segment_clear(
+	scene: Node,
+	start: Vector2,
+	finish: Vector2,
+	clearance: float
+) -> bool:
+	var steps := maxi(ceili(start.distance_to(finish) / 2.0), 1)
+	for step in range(steps + 1):
+		var sample := start.lerp(finish, float(step) / float(steps))
+		if not bool(scene.call("is_valid_navigation_position", sample, clearance)):
+			return false
+	return true
+
+
+func _update_lungs_navigation_route() -> void:
+	_lungs_navigation_route.clear()
+	_lungs_navigation_waypoint_index = 0
+	_navigation_steering_target = _resolved_navigation_target
+	var scene := get_tree().get_first_node_in_group("lungs_gameplay")
+	if (
+		not is_instance_valid(scene)
+		or not scene.has_method("is_navigation_segment_clear")
+		or not scene.has_method("get_navigation_route")
+	):
+		return
+
+	var clearance := minion_radius + 2.0
+	if bool(scene.call(
+		"is_navigation_segment_clear",
+		global_position,
+		_resolved_navigation_target,
+		clearance
+	)):
+		return
+
+	_lungs_navigation_route = scene.call(
+		"get_navigation_route",
+		global_position,
+		_resolved_navigation_target,
+		clearance
+	) as PackedVector2Array
+	if not _lungs_navigation_route.is_empty():
+		_navigation_steering_target = _lungs_navigation_route[0]
+
+
+func _reset_cached_navigation() -> void:
+	_has_navigation_target = false
+	_navigation_target_refresh_timer = 0.0
+	_lungs_navigation_route.clear()
+	_lungs_navigation_waypoint_index = 0
 
 
 func find_clear_position(
@@ -982,10 +1175,11 @@ func find_clear_position(
 	for step_index in range(1, step_count + 1):
 		var distance := float(step_index) * search_step
 		for direction in NAVIGATION_SEARCH_DIRECTIONS:
-			var candidate := preferred_position + direction * distance
+			var candidate := _clamp_to_playable_bounds(preferred_position + direction * distance)
 			if _is_position_clear(candidate):
 				return candidate
-	return preferred_position
+
+	return global_position
 
 
 func _clamp_to_playable_bounds(position_to_check: Vector2) -> Vector2:
@@ -1016,13 +1210,16 @@ func _clamp_to_playable_bounds(position_to_check: Vector2) -> Vector2:
 
 
 func _is_position_clear(candidate: Vector2) -> bool:
+	if not _is_inside_navigation_area(candidate):
+		return false
+
 	var world := get_world_2d()
 	if world == null or not is_inside_tree():
 		return true
 	var collision_shape := get_node_or_null("CollisionShape2D") as CollisionShape2D
 	if collision_shape == null or collision_shape.shape == null:
 		return true
-	var query := PhysicsShapeQueryParameters2D.new()
+	var query := _clearance_query
 	query.shape = collision_shape.shape
 	query.transform = Transform2D(0.0, candidate)
 	query.collision_mask = collision_mask
@@ -1030,11 +1227,11 @@ func _is_position_clear(candidate: Vector2) -> bool:
 	query.collide_with_bodies = true
 	query.collide_with_areas = false
 	query.margin = 0.0
-	return world.direct_space_state.intersect_shape(query, 4).is_empty()
+	return world.direct_space_state.intersect_shape(query, 1).is_empty()
 
 
-func _update_navigation_recovery(delta: float, movement_start: Vector2) -> void:
-	if velocity.length_squared() < 1.0:
+func _update_navigation_recovery(delta: float, movement_start: Vector2, intended_velocity: Vector2) -> void:
+	if intended_velocity.length_squared() < 1.0:
 		_navigation_stuck_timer = 0.0
 		return
 
@@ -1045,7 +1242,7 @@ func _update_navigation_recovery(delta: float, movement_start: Vector2) -> void:
 		_resolved_navigation_target
 	)
 	var progress := before_distance - after_distance
-	if progress >= maxf(velocity.length() * delta * 0.05, 0.35):
+	if progress >= maxf(intended_velocity.length() * delta * 0.05, 0.35):
 		_navigation_stuck_timer = 0.0
 		return
 
@@ -1057,7 +1254,7 @@ func _update_navigation_recovery(delta: float, movement_start: Vector2) -> void:
 	var toward_target := global_position.direction_to(
 		_resolved_navigation_target
 	)
-	for side in [1.0, -1.0]:
+	for side in [0.5, -0.5, 1.0, -1.0, 1.5, -1.5, 2.0, -2.0, 3.0]:
 		var candidate_direction := toward_target.rotated(
 			PI / 3.0 * side * _navigation_avoidance_side
 		)
@@ -1291,3 +1488,66 @@ func _draw() -> void:
 			3.0,
 			Color("#fff1b8")
 		)
+
+
+func _is_inside_navigation_area(candidate: Vector2) -> bool:
+	if not is_inside_tree():
+		return true
+
+	var scene := get_tree().current_scene
+
+	if not is_instance_valid(scene):
+		return true
+
+	if scene.has_method("is_valid_navigation_position"):
+		return bool(scene.call("is_valid_navigation_position", candidate, minion_radius + 2.0))
+
+	if scene.has_method("is_valid_arena_position"):
+		return bool(scene.call("is_valid_arena_position", candidate))
+
+	var boundary := scene.get_node_or_null("BoundaryWalls")
+
+	if is_instance_valid(boundary) and boundary.has_method("is_inside_playable_area"):
+		return bool(boundary.call("is_inside_playable_area", candidate))
+
+	return true
+
+func _validate_anatomical_movement(scene: Node, delta: float) -> void:
+	if velocity.length_squared() <= 0.001:
+		return
+
+	var predicted := global_position + velocity * delta
+	var clearance := minion_radius + 2.0
+
+	if (
+		bool(scene.call("is_valid_navigation_position", predicted, clearance))
+		and _is_anatomical_segment_clear(scene, global_position, predicted, clearance)
+	):
+		return
+
+	var horizontal := Vector2(velocity.x, 0.0)
+	var vertical := Vector2(0.0, velocity.y)
+
+	var horizontal_target := global_position + horizontal * delta
+	var vertical_target := global_position + vertical * delta
+	var horizontal_valid := (
+		bool(scene.call("is_valid_navigation_position", horizontal_target, clearance))
+		and _is_anatomical_segment_clear(
+			scene, global_position, horizontal_target, clearance
+		)
+	)
+	var vertical_valid := (
+		bool(scene.call("is_valid_navigation_position", vertical_target, clearance))
+		and _is_anatomical_segment_clear(
+			scene, global_position, vertical_target, clearance
+		)
+	)
+
+	if horizontal_valid and vertical_valid:
+		velocity = horizontal if absf(horizontal.x) >= absf(vertical.y) else vertical
+	elif horizontal_valid:
+		velocity = horizontal
+	elif vertical_valid:
+		velocity = vertical
+	else:
+		velocity = Vector2.ZERO

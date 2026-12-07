@@ -11,6 +11,7 @@ const NKT_SCENE := preload("res://scenes/nkt_cell.tscn")
 const REGISTRY_SCRIPT := preload("res://scenes/nkt_host_registry.gd")
 const EXIT_VISUAL_SCENE := preload("res://scenes/biological_exit_visual.tscn")
 const ExitVisual = preload("res://scenes/biological_exit_visual.gd")
+const NAVIGATION_SCRIPT := preload("res://scenes/lungs_navigation.gd")
 
 const HOST_CELL_PLAN := {
 	5: 1, 6: 1, 7: 1, 8: 1,
@@ -61,10 +62,13 @@ var _exit_visual: ExitVisual = null
 var _exit_label: Label = null
 var _exit_locked: bool = true
 var _level_complete: bool = false
+var _navigation: RefCounted
 
 
 func _ready() -> void:
 	add_to_group("lungs_gameplay")
+	_navigation = NAVIGATION_SCRIPT.new()
+	_navigation.build()
 	_hud = get_tree().get_first_node_in_group("hud")
 
 	_spawn_host_cells()
@@ -89,6 +93,18 @@ func _ready() -> void:
 			_count_plan(NKT_PLAN),
 		]
 	)
+
+
+func is_navigation_segment_clear(a: Vector2, b: Vector2, clearance: float) -> bool:
+	return _navigation.segment_is_clear(a, b, clearance)
+
+
+func get_navigation_route(
+	start: Vector2,
+	destination: Vector2,
+	clearance: float
+) -> PackedVector2Array:
+	return _navigation.find_route(start, destination, clearance)
 
 
 func _count_plan(plan: Dictionary) -> int:

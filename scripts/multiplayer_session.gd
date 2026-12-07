@@ -1533,10 +1533,15 @@ func _update_arena_movement_positions(delta: float) -> void:
 			_arena_movement_targets.erase(sync_id)
 			continue
 		var target_position: Vector2 = _arena_movement_targets[sync_id]
-		node.global_position = node.global_position.lerp(
-			target_position,
-			interpolation_weight
-		)
+		var next_position := node.global_position.lerp(target_position, interpolation_weight)
+		var arena := get_tree().current_scene
+		if not is_host and node.is_in_group("network_minions"):
+			if is_instance_valid(arena) and arena.has_method("is_valid_arena_motion"):
+				if not arena.call("is_valid_arena_position", target_position):
+					continue
+				if not arena.call("is_valid_arena_motion", node.global_position, next_position):
+					next_position = target_position
+		node.global_position = next_position
 
 
 @rpc("authority", "call_local", "reliable", 2)
@@ -2164,7 +2169,7 @@ func _get_current_minion_command_target(peer_id: int) -> Node2D:
 func _find_nearest_minion_command_target(player: Node2D) -> Node2D:
 	var nearest: Node2D = null
 	var nearest_distance := INF
-	for group_name in ["immune_cells", "nkt_cells"]:
+	for group_name in ["immune_cells", "nkt_cells", "dendritic_players"]:
 		for node in get_tree().get_nodes_in_group(group_name):
 			if (
 				not is_instance_valid(node)
@@ -2646,3 +2651,44 @@ func _receive_objective_progress(current: int, total: int) -> void:
 	var hud := get_tree().get_first_node_in_group("hud")
 	if is_instance_valid(hud) and hud.has_method("set_multiplayer_objective_progress"):
 		hud.set_multiplayer_objective_progress(current, total)
+
+
+func sync_cytokine_visual(origin: Vector2, count: int) -> void:
+	if not is_session_active or not is_host:
+		return
+	_receive_cytokine_visual.rpc(origin, clampi(count, 1, 32))
+
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_cytokine_visual(origin: Vector2, count: int) -> void:
+	if not is_session_active or is_host:
+		return
+	var arena := get_tree().current_scene
+	if not is_instance_valid(arena) or not arena.is_in_group("multiplayer_arena"):
+		return
+	var particle_script = load("res://scenes/cytokine_particle.gd")
+	var visual_count := mini(count, 12 if OS.has_feature("mobile") else 20)
+	for i in range(visual_count):
+		var particle := particle_script.new() as Node2D
+		arena.add_child(particle)
+		var angle := TAU * float(i) / float(visual_count)
+		particle.call("setup_visual", origin, Vector2.RIGHT.rotated(angle))
+
+
+func sync_alert_signal_visual(origin: Vector2, destination: Vector2) -> void:
+	if not is_session_active or not is_host:
+		return
+	_receive_alert_signal_visual.rpc(origin, destination)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_alert_signal_visual(origin: Vector2, destination: Vector2) -> void:
+	if not is_session_active or is_host:
+		return
+	var arena := get_tree().current_scene
+	if not is_instance_valid(arena) or not arena.is_in_group("multiplayer_arena"):
+		return
+	var signal_script = load("res://scenes/alert_signal.gd")
+	var signal_node := signal_script.new() as Node2D
+	arena.add_child(signal_node)
+	signal_node.call("setup", origin, destination)

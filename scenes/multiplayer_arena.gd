@@ -25,6 +25,12 @@ func _ready() -> void:
 	add_to_group("multiplayer_arena")
 	_build_arena()
 	_spawn_objectives_and_npcs()
+	var ambient_script = preload("res://scenes/ambient_particles.gd")
+	var ambient := ambient_script.new() as Node2D
+	ambient.name = "AmbientParticles"
+	ambient.z_index = -8
+	ambient.set("particle_count", 35)
+	add_child(ambient)
 	_hud = HUD_SCENE.instantiate()
 	_hud.name = "HUD"
 	add_child(_hud)
@@ -252,6 +258,7 @@ func _build_arena() -> void:
 	_arena_outline = merged[0]
 
 	var floor_node := Polygon2D.new()
+	floor_node.name = "Floor"
 	floor_node.polygon = _arena_outline
 	floor_node.color = Color("#512638")
 	floor_node.z_index = -10
@@ -280,3 +287,35 @@ func _build_arena() -> void:
 
 func is_spawn_protected() -> bool:
 	return _spawn_protection_remaining > 0.0
+
+
+func is_valid_arena_position(world_position: Vector2) -> bool:
+	if _arena_outline.size() < 3:
+		return false
+	return Geometry2D.is_point_in_polygon(
+		to_local(world_position), _arena_outline
+	)
+
+
+func is_valid_arena_motion(from_position: Vector2, to_position: Vector2) -> bool:
+	if not is_valid_arena_position(from_position):
+		return false
+	if not is_valid_arena_position(to_position):
+		return false
+
+	var start := to_local(from_position)
+	var destination := to_local(to_position)
+
+	if start.distance_squared_to(destination) < 0.001:
+		return true
+
+	for i in range(_arena_outline.size()):
+		var a := _arena_outline[i]
+		var b := _arena_outline[(i + 1) % _arena_outline.size()]
+		var intersection: Variant = Geometry2D.segment_intersects_segment(
+			start, destination, a, b
+		)
+		if intersection != null:
+			return false
+
+	return true

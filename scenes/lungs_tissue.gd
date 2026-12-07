@@ -3,6 +3,7 @@ extends ColorRect
 
 const Map := preload("res://scenes/lungs_map.gd")
 const TISSUE_SHADER := preload("res://scenes/lungs_tissue.gdshader")
+const MOBILE_TISSUE_SHADER := preload("res://scenes/lungs_tissue_mobile.gdshader")
 
 const WALL_MARGIN := 620.0
 
@@ -19,7 +20,10 @@ func _rebuild() -> void:
 	size = box.size
 
 	var material := ShaderMaterial.new()
-	material.shader = TISSUE_SHADER
+	if OS.has_feature("android") and not Engine.is_editor_hint():
+		material.shader = MOBILE_TISSUE_SHADER
+	else:
+		material.shader = TISSUE_SHADER
 	var chambers := PackedVector4Array()
 	for i in range(Map.chamber_count()):
 		var center := Map.chamber_center(i)

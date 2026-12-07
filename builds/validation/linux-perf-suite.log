@@ -1,0 +1,149 @@
+
+==> tests/arena_geometry_test.gd
+Godot Engine v4.7.stable.official.5b4e0cb0f - https://godotengine.org
+
+INSIDE_POSITION=true
+OUTSIDE_POSITION_REJECTED=true
+VALID_MOTION=true
+WALL_CROSSING_REJECTED=true
+STATIONARY_POSITION_VALID=true
+ARENA_GEOMETRY_TEST=PASS
+
+==> tests/batch_update_test.gd
+Godot Engine v4.7.stable.official.5b4e0cb0f - https://godotengine.org
+
+BATCH_UPDATE_TESTS=PASS
+
+==> tests/chemical_signaling_test.gd
+Godot Engine v4.7.stable.official.5b4e0cb0f - https://godotengine.org
+
+CHEMICAL_SIGNALING_TESTS=PASS
+
+==> tests/dendritic_combat_test.gd
+Godot Engine v4.7.stable.official.5b4e0cb0f - https://godotengine.org
+
+ENEMY_TARGETING=true
+COMMAND_TARGETING=true
+INSUFFICIENT_MINIONS=true
+THREE_MINION_RESTRAINT=true
+INITIAL_HEALTH=100
+FINAL_HEALTH=85
+DAMAGE_APPLIED=true
+DENDRITIC_COMBAT_TEST=PASS
+
+==> tests/enemy_collective_combat_test.gd
+Godot Engine v4.7.stable.official.5b4e0cb0f - https://godotengine.org
+
+ENEMY_COLLECTIVE_COMBAT_TESTS=PASS
+
+==> tests/exit_navigation_test.gd
+Godot Engine v4.7.stable.official.5b4e0cb0f - https://godotengine.org
+
+Level 1 overlap after unlock: 2 bodies, completed=true
+Level 2 overlap after unlock: 0 bodies, completed=true
+Level 3 overlap after unlock: 0 bodies, completed=true
+Level 4 overlap after unlock: 0 bodies, completed=true
+Level 5 overlap after unlock: 0 bodies, completed=true
+LEVEL_1=PASS
+LEVEL_2=PASS
+LEVEL_3=PASS
+LEVEL_4=PASS
+LEVEL_5=PASS
+EXIT_NAVIGATION_TESTS=PASS
+
+==> tests/host_cell_interaction_test.gd
+Godot Engine v4.7.stable.official.5b4e0cb0f - https://godotengine.org
+
+HOST_CELL_INTERACTION_TESTS=PASS
+
+==> tests/lungs_minion_routing_test.gd
+Godot Engine v4.7.stable.official.5b4e0cb0f - https://godotengine.org
+
+LUNGS_MINION_ROUTING_TESTS=PASS
+
+==> tests/lungs_navigation_test.gd
+Godot Engine v4.7.stable.official.5b4e0cb0f - https://godotengine.org
+
+LUNGS_NAVIGATION_TESTS=PASS
+
+==> tests/lungs_pathfinding_test.gd
+Godot Engine v4.7.stable.official.5b4e0cb0f - https://godotengine.org
+
+GRAPH_NODES=49
+GRAPH_BUILD_MS=76
+ROUTE_BATCH_MS=5463
+ROUTE_CALCULATION_TOTAL_US=1311262
+ROUTE_CALCULATION_AVG_US=4820
+ARBITRARY_POSITION_ROUTE=PASS
+ROUTES_TESTED=272
+ROUTES_PASSED=272
+ROUTES_FAILED=0
+LUNGS_PATHFINDING_TESTS=PASS
+
+==> tests/minion_multiplayer_command_test.gd
+Godot Engine v4.7.stable.official.5b4e0cb0f - https://godotengine.org
+
+MINION_MULTIPLAYER_COMMAND_TESTS=PASS
+
+==> tests/minion_navigation_test.gd
+Godot Engine v4.7.stable.official.5b4e0cb0f - https://godotengine.org
+
+MINION_NAVIGATION_TESTS=PASS
+
+==> tests/multiplayer_arena_objective_test.gd
+Godot Engine v4.7.stable.official.5b4e0cb0f - https://godotengine.org
+
+ARENA_SNAPSHOT_PAYLOAD entities=33 full=25472 batches=33 max_args=932 reserve=256 estimated_wire=1188
+MULTIPLAYER_ARENA_OBJECTIVE_TESTS=PASS
+
+==> tests/music_manager_test.gd
+Godot Engine v4.7.stable.official.5b4e0cb0f - https://godotengine.org
+
+MUSIC_MANAGER_TESTS=PASS
+
+==> tests/network_performance_test.gd
+Godot Engine v4.7.stable.official.5b4e0cb0f - https://godotengine.org
+
+MOVEMENT_PAYLOAD entities=33 batches=1 max_args=444 estimated_wire_per_packet=700 interval_ms=50 estimated_worst_case_kib_per_second=13.67
+NETWORK_PERFORMANCE_TESTS=PASS player_updates=20Hz compact_movement=MTU_safe movement_loss_reordering=PASS interpolation=enabled AI_and_defend_squad_scans<=4Hz
+
+==> tests/pause_menu_test.gd
+Godot Engine v4.7.stable.official.5b4e0cb0f - https://godotengine.org
+
+PAUSE_LEVEL_1=PASS
+PAUSE_LEVEL_2=PASS
+PAUSE_LEVEL_3=PASS
+PAUSE_LEVEL_4=PASS
+PAUSE_LEVEL_5=PASS
+PAUSE_TUTORIAL=PASS
+RESTART_AND_MENU=PASS
+PAUSE_MENU_TESTS=PASS
+
+==> tests/performance_diagnostics_test.gd
+Godot Engine v4.7.stable.official.5b4e0cb0f - https://godotengine.org
+
+PERFORMANCE_DIAGNOSTICS_TEST=PASS
+
+==> tests/performance_load_test.gd
+Godot Engine v4.7.stable.official.5b4e0cb0f - https://godotengine.org
+
+HEADLESS_LOAD minions=1 average_step_ms=15.474 average_physics_ms=13.269 memory_mib=77.9
+HEADLESS_LOAD minions=5 average_step_ms=22.070 average_physics_ms=43.524 memory_mib=78.0
+HEADLESS_LOAD minions=10 average_step_ms=48.407 average_physics_ms=179.841 memory_mib=78.1
+HEADLESS_LOAD minions=20 average_step_ms=72.759 average_physics_ms=421.054 memory_mib=78.2
+HEADLESS_SIGNAL_LOAD events=4 particles=96 average_step_ms=91.096 average_physics_ms=569.456
+HEADLESS_LEVEL5_LOAD immune=31 host_cells=21 minions=20 particles=96
+PERFORMANCE_LOAD_TESTS=PASS
+
+==> tests/minion_wall_probe.gd
+Godot Engine v4.7.stable.official.5b4e0cb0f - https://godotengine.org
+
+MINION_LAYER=2
+MINION_MASK=1
+WALL_LAYER=1
+START_POSITION=(0.0, 0.0)
+FINAL_POSITION=(81.99506, 0.0)
+MINION_WALL_COLLISION=PASS
+
+GODOT_TESTS_PASSED=19
+GODOT_TESTS_FAILED=0

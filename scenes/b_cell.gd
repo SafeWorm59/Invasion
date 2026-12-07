@@ -94,7 +94,7 @@ func _physics_process(delta: float) -> void:
 		_patrol(delta)
 
 	move_and_slide()
-	queue_redraw()
+	_refresh_solo_visual(delta)
 
 
 func _patrol(delta: float) -> void:
@@ -211,3 +211,18 @@ func _draw_health_bar(alpha: float) -> void:
 	draw_rect(Rect2(-width * 0.5, top, width, 6.0), Color(0.08, 0.05, 0.10, 0.85 * alpha))
 	var ratio := clampf(float(health) / float(maxi(max_health, 1)), 0.0, 1.0)
 	draw_rect(Rect2(-width * 0.5, top, width * ratio, 6.0), Color(0.40, 0.94, 0.70, alpha))
+
+
+var _solo_visual_refresh_remaining: float = 0.0
+
+
+func _refresh_solo_visual(delta: float) -> void:
+	if not OS.has_feature("android") or MultiplayerSession.is_session_active:
+		queue_redraw()
+		return
+
+	_solo_visual_refresh_remaining -= delta
+
+	if _solo_visual_refresh_remaining <= 0.0001:
+		_solo_visual_refresh_remaining = 1.0 / 30.0
+		queue_redraw()

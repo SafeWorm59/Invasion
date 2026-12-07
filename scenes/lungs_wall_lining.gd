@@ -23,6 +23,7 @@ var _has_camera_state := false
 
 func _ready() -> void:
 	_build_cells()
+	_cache_cell_geometry()
 	_update_draw_bounds()
 	queue_redraw()
 
@@ -154,8 +155,28 @@ func _sample_path(path: PackedVector2Array, distance: float) -> Dictionary:
 	}
 
 
+func _cache_cell_geometry() -> void:
+	for i in range(_cells.size()):
+		var cell: Dictionary = _cells[i]
+		var center: Vector2 = cell["center"]
+		var tangent: Vector2 = cell["tangent"]
+		var cell_length: float = cell["length"]
+		var normal := Vector2(-tangent.y, tangent.x)
+		var shape := _capsule_points(center, tangent, cell_length, CELL_WIDTH)
+		var outline := shape.duplicate()
+		outline.append(shape[0])
+		var nucleus_center := center + tangent * float(cell["nucleus_offset"])
+		var nucleus := _ellipse_points(nucleus_center, tangent, cell_length * 0.22, CELL_WIDTH * 0.30)
+		cell["shape"] = shape
+		cell["outline"] = outline
+		cell["nucleus"] = nucleus
+		cell["highlight_start"] = center + normal * (CELL_WIDTH * 0.15)
+		cell["highlight_end"] = center + normal * (CELL_WIDTH * 0.34)
+		_cells[i] = cell
+
+
 func _draw() -> void:
-	var wall_segments := Map.wall_segments()
+	var wall_segments := _get_visible_wall_segments()
 	draw_multiline(wall_segments, CELL_OUTLINE, 8.0, true)
 	draw_multiline(wall_segments, CELL_FILL, 3.0, true)
 
@@ -163,33 +184,14 @@ func _draw() -> void:
 		var center: Vector2 = cell["center"]
 		if not _draw_bounds.has_point(center):
 			continue
-		var tangent: Vector2 = cell["tangent"]
-		var cell_length: float = cell["length"]
+		var shape: PackedVector2Array = cell["shape"]
+		var outline: PackedVector2Array = cell["outline"]
+		var nucleus: PackedVector2Array = cell["nucleus"]
 		var fill: Color = cell["fill"]
-		var shape := _capsule_points(center, tangent, cell_length, CELL_WIDTH)
-		var outline := shape.duplicate()
-		outline.append(shape[0])
 		draw_colored_polygon(shape, fill)
 		draw_polyline(outline, CELL_OUTLINE, 2.2, true)
-
-		var normal := Vector2(-tangent.y, tangent.x)
-		var nucleus_center := (
-			center + tangent * float(cell["nucleus_offset"])
-		)
-		var nucleus := _ellipse_points(
-			nucleus_center,
-			tangent,
-			cell_length * 0.22,
-			CELL_WIDTH * 0.30
-		)
 		draw_colored_polygon(nucleus, CELL_NUCLEUS)
-		draw_line(
-			center + normal * (CELL_WIDTH * 0.15),
-			center + normal * (CELL_WIDTH * 0.34),
-			Color(1.0, 0.84, 0.88, 0.72),
-			1.4,
-			true
-		)
+		draw_line(cell["highlight_start"], cell["highlight_end"], Color(1.0, 0.84, 0.88, 0.72), 1.4, true)
 
 
 func _capsule_points(
@@ -237,3 +239,19 @@ func _ellipse_points(
 			+ normal * sin(angle) * width * 0.5
 		)
 	return points
+
+func _get_visible_wall_segments() -> PackedVector2Array:
+	var segments := Map.wall_segments()
+	var visible_segments := PackedVector2Array()
+	var visible_bounds := _draw_bounds.grow(12.0)
+
+	for i in range(0, segments.size() - 1, 2):
+		var a: Vector2 = segments[i]
+		var b: Vector2 = segments[i + 1]
+		var segment_bounds := Rect2(a, Vector2.ZERO).expand(b).grow(1.0)
+
+		if visible_bounds.intersects(segment_bounds, true):
+			visible_segments.append(a)
+			visible_segments.append(b)
+
+	return visible_segments

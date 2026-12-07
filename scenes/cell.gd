@@ -401,6 +401,7 @@ func spawn_minions() -> void:
 		MINION_MAX_COUNT
 	)
 
+	var spawned_count: int = 0
 	for i in range(minion_count):
 		var minion = MINION_SCENE.instantiate()
 		minion.set("source_cell", self)
@@ -415,13 +416,17 @@ func spawn_minions() -> void:
 			sin(angle)
 		) * (cell_radius + 25.0)
 
-		main_scene.add_child(minion)
 		var preferred_position := global_position + spawn_offset
-		minion.global_position = (
-			minion.call("find_clear_position", preferred_position)
-			if minion.has_method("find_clear_position")
-			else preferred_position
-		)
+		minion.position = main_scene.to_local(global_position)
+		main_scene.add_child(minion)
+		var safe_spawn: Vector2 = minion.call("find_clear_position", preferred_position, 90.0, 10.0)
+		if not bool(minion.call("_is_position_clear", safe_spawn)):
+			safe_spawn = minion.call("find_clear_position", global_position, 150.0, 10.0)
+		if not bool(minion.call("_is_position_clear", safe_spawn)):
+			minion.free()
+			continue
+		minion.global_position = safe_spawn
+		spawned_count += 1
 		if MultiplayerSession.is_session_active:
 			MultiplayerSession.apply_active_minion_command(
 				minion,
@@ -430,7 +435,7 @@ func spawn_minions() -> void:
 		else:
 			_apply_active_single_player_command(minion)
 
-	GameManager.log_gameplay("%d viral minion(s) spawned!", [minion_count])
+	GameManager.log_gameplay("%d viral minion(s) spawned!", [spawned_count])
 
 
 func _apply_active_single_player_command(minion: Node2D) -> void:
@@ -463,6 +468,7 @@ func release_chemical_alert() -> void:
 		return
 
 	var alerted_ids: Dictionary = {}
+	MultiplayerSession.sync_cytokine_visual(global_position, CYTOKINE_PARTICLE_COUNT)
 	for i in range(CYTOKINE_PARTICLE_COUNT):
 		var particle := CYTOKINE_PARTICLE_SCRIPT.new() as Node2D
 

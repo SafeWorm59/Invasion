@@ -6,13 +6,18 @@ extends Node2D
 @export var drift_speed: float = 9.0
 
 const UPDATE_INTERVAL: float = 1.0 / 30.0
+const MOBILE_UPDATE_INTERVAL: float = 1.0 / 20.0
 
 var particles: Array[Dictionary] = []
 var _update_accumulator: float = 0.0
+var _active_update_interval: float = UPDATE_INTERVAL
 
 
 func _ready() -> void:
 	randomize()
+	if OS.has_feature("mobile"):
+		particle_count = mini(particle_count, 20)
+		_active_update_interval = MOBILE_UPDATE_INTERVAL
 	_resolve_bounds()
 	create_particles()
 
@@ -90,12 +95,12 @@ func _add_particle(pos: Vector2) -> void:
 	particles.append({
 		"position": pos,
 		"origin": pos,
-		"radius": randf_range(2.0, 4.0),
+		"radius": randf_range(3.0, 5.0) if OS.has_feature("mobile") else randf_range(2.0, 4.0),
 		"color": Color(
 			randf_range(0.94, 0.98),
 			randf_range(0.86, 0.92),
 			randf_range(0.86, 0.92),
-			randf_range(0.18, 0.28)
+			randf_range(0.35, 0.50) if OS.has_feature("mobile") else randf_range(0.18, 0.28)
 		),
 		"speed_y": randf_range(drift_speed * 0.7, drift_speed * 1.3),
 		"sway_speed": randf_range(0.8, 1.8),
@@ -108,7 +113,7 @@ func _add_particle(pos: Vector2) -> void:
 
 func _process(delta: float) -> void:
 	_update_accumulator += delta
-	if _update_accumulator < UPDATE_INTERVAL:
+	if _update_accumulator < _active_update_interval:
 		return
 
 	var simulation_delta: float = _update_accumulator

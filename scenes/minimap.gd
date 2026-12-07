@@ -19,6 +19,8 @@ const SCREEN_MARGIN: float = 16.0
 const INNER_PAD: float = 8.0
 const FIT: float = 0.92
 const ENTITY_SCAN_INTERVAL: float = 0.25
+const MOBILE_ENTITY_SCAN_INTERVAL: float = 0.5
+const MOBILE_REDRAW_INTERVAL: float = 0.125
 
 const COLOR_BG := Color(0.05, 0.03, 0.07, 0.72)
 const COLOR_BORDER := Color(0.68, 0.33, 0.50, 0.95)
@@ -43,6 +45,7 @@ var _cached_mapped_polys: Array[PackedVector2Array] = []
 var _cached_mapped_edges: Array[PackedVector2Array] = []
 var _cached_legend: Array[Dictionary] = []
 var _redraw_timer: float = 0.0
+var _mobile_mode: bool = OS.has_feature("mobile")
 
 # Cache entity counts so the legend is only rebuilt when groups change.
 var _last_player_count: int = -1
@@ -78,7 +81,7 @@ func _process(delta: float) -> void:
 
 	_entity_scan_timer -= delta
 	if _entity_scan_timer <= 0.0 or _first_run:
-		_entity_scan_timer = ENTITY_SCAN_INTERVAL
+		_entity_scan_timer = MOBILE_ENTITY_SCAN_INTERVAL if _mobile_mode else ENTITY_SCAN_INTERVAL
 		var counts_changed: bool = _check_entity_changes()
 		if counts_changed or _first_run:
 			_rebuild_legend_cache()
@@ -88,7 +91,7 @@ func _process(delta: float) -> void:
 	# without pegging the CPU.
 	_redraw_timer -= delta
 	if _redraw_timer <= 0.0 or _first_run:
-		_redraw_timer = 0.1
+		_redraw_timer = MOBILE_REDRAW_INTERVAL if _mobile_mode else 0.1
 		_first_run = false
 		queue_redraw()
 

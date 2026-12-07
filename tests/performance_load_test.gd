@@ -61,23 +61,16 @@ func _run() -> void:
 		for _warmup in range(3):
 			await physics_frame
 		var frame_time_start_usec := Time.get_ticks_usec()
-		var physics_time_start := Performance.get_monitor(
-			Performance.TIME_PHYSICS_PROCESS
-		)
+		var physics_samples: float = 0.0
 		for _frame in range(30):
 			await physics_frame
+			physics_samples += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)
 		var actual_count := get_nodes_in_group("minions").size()
 		var average_step_ms := (
 			float(Time.get_ticks_usec() - frame_time_start_usec)
 			/ 30.0 / 1000.0
 		)
-		var average_physics_ms := maxf(
-			(
-				Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)
-				- physics_time_start
-			) * 1000.0 / 30.0,
-			0.0
-		)
+		var average_physics_ms := physics_samples * 1000.0 / 30.0
 		var memory_mib := (
 			Performance.get_monitor(Performance.MEMORY_STATIC)
 			/ (1024.0 * 1024.0)
@@ -109,23 +102,16 @@ func _run() -> void:
 	for _warmup in range(3):
 		await physics_frame
 	var signal_frame_time_start_usec := Time.get_ticks_usec()
-	var signal_physics_time_start := Performance.get_monitor(
-		Performance.TIME_PHYSICS_PROCESS
-	)
+	var signal_physics_samples: float = 0.0
 	for _frame in range(30):
 		await physics_frame
+		signal_physics_samples += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)
 	var particle_count := get_nodes_in_group("cytokine_particles").size()
 	var signal_average_step_ms := (
 		float(Time.get_ticks_usec() - signal_frame_time_start_usec)
 		/ 30.0 / 1000.0
 	)
-	var signal_average_physics_ms := maxf(
-		(
-			Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)
-			- signal_physics_time_start
-		) * 1000.0 / 30.0,
-		0.0
-	)
+	var signal_average_physics_ms := signal_physics_samples * 1000.0 / 30.0
 	_expect(
 		particle_count == 96,
 		"Four distinct chemical events did not retain all 24 particles per event."

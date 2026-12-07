@@ -6,6 +6,10 @@ extends RefCounted
 
 const PLAYER_SPEED := 200.0
 
+static var _performance_diagnostics_enabled: bool = false
+static var _diagnostic_geometry_queries: int = 0
+static var _diagnostic_route_requests: int = 0
+
 ## [name, center_x, center_y, radius_x, radius_y, region]
 ## Regions: 0 = trachea, 1 = carina/main bronchi, 2 = lobes, 3 = alveoli.
 const CHAMBERS := [
@@ -143,6 +147,8 @@ static func _capsule_distance(point: Vector2, index: int) -> float:
 
 
 static func cavity_sdf(point: Vector2) -> float:
+	if _performance_diagnostics_enabled:
+		_diagnostic_geometry_queries += 1
 	var distance := 1.0e9
 	for i in range(chamber_count()):
 		distance = minf(distance, _ellipse_distance(point, i))
@@ -157,6 +163,27 @@ static func contains(point: Vector2, clearance: float = 0.0) -> bool:
 
 static func walkable(point: Vector2, clearance: float = 24.0) -> bool:
 	return cavity_sdf(point) < -clearance
+
+
+static func set_performance_diagnostics_enabled(enabled: bool) -> void:
+	_performance_diagnostics_enabled = enabled
+	_diagnostic_geometry_queries = 0
+	_diagnostic_route_requests = 0
+
+
+static func record_navigation_route_request() -> void:
+	if _performance_diagnostics_enabled:
+		_diagnostic_route_requests += 1
+
+
+static func consume_performance_diagnostics() -> Dictionary:
+	var result := {
+		"geometry_queries": _diagnostic_geometry_queries,
+		"route_requests": _diagnostic_route_requests,
+	}
+	_diagnostic_geometry_queries = 0
+	_diagnostic_route_requests = 0
+	return result
 
 
 static func nearest_chamber(point: Vector2) -> int:
