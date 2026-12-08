@@ -1,5 +1,7 @@
 extends CharacterBody2D
 
+@onready var _perf_probe: Node = get_node_or_null("/root/PerformanceProbe")
+
 signal defeated_signal
 
 enum State {
@@ -104,6 +106,15 @@ func set_restraint_scan_interval(interval: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if is_instance_valid(_perf_probe) and bool(_perf_probe.get("enabled")):
+		var started := int(_perf_probe.call("begin_sample", &"immune_physics"))
+		_physics_process_impl(delta)
+		_perf_probe.call("end_sample", &"immune_physics", started)
+		return
+	_physics_process_impl(delta)
+
+
+func _physics_process_impl(delta: float) -> void:
 	if (
 		MultiplayerSession.is_session_active
 		and not MultiplayerSession.is_host
@@ -376,6 +387,15 @@ func take_damage(amount: int) -> void:
 
 
 func find_nearest_target() -> Node2D:
+	if is_instance_valid(_perf_probe) and bool(_perf_probe.get("enabled")):
+		var started := int(_perf_probe.call("begin_sample", &"target_acquisition"))
+		var result := _find_nearest_target_impl()
+		_perf_probe.call("end_sample", &"target_acquisition", started)
+		return result
+	return _find_nearest_target_impl()
+
+
+func _find_nearest_target_impl() -> Node2D:
 	_refresh_minion_target_cache()
 	var nearest: Node2D = null
 	var nearest_distance: float = detection_range
@@ -401,6 +421,15 @@ func find_nearest_target() -> Node2D:
 
 
 func _refresh_minion_target_cache() -> void:
+	if is_instance_valid(_perf_probe) and bool(_perf_probe.get("enabled")):
+		var started := int(_perf_probe.call("begin_sample", &"immune_group_scan"))
+		_refresh_minion_target_cache_impl()
+		_perf_probe.call("end_sample", &"immune_group_scan", started)
+		return
+	_refresh_minion_target_cache_impl()
+
+
+func _refresh_minion_target_cache_impl() -> void:
 	if _minion_scan_timer > 0.0:
 		if _cached_minion_target == null:
 			return
@@ -596,6 +625,15 @@ func receive_chemical_alert(
 
 
 func _draw() -> void:
+	if is_instance_valid(_perf_probe) and bool(_perf_probe.get("enabled")):
+		var started := int(_perf_probe.call("begin_sample", &"immune_draw"))
+		_draw_impl()
+		_perf_probe.call("end_sample", &"immune_draw", started)
+		return
+	_draw_impl()
+
+
+func _draw_impl() -> void:
 	if defeated:
 		var progress: float = clampf(
 			death_timer / 0.4,

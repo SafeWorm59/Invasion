@@ -1,5 +1,7 @@
 extends Control
 
+@onready var _perf_probe: Node = get_node_or_null("/root/PerformanceProbe")
+
 # Reusable level minimap, shown fixed in the top-right corner of the HUD.
 #
 # It draws a simplified top-down view of the WHOLE level and live markers for
@@ -76,6 +78,15 @@ func apply_safe_area(safe_rect: Rect2, viewport_size: Vector2) -> void:
 
 
 func _process(delta: float) -> void:
+	if is_instance_valid(_perf_probe) and bool(_perf_probe.get("enabled")):
+		var started := int(_perf_probe.call("begin_sample", &"minimap_process"))
+		_process_impl(delta)
+		_perf_probe.call("end_sample", &"minimap_process", started)
+		return
+	_process_impl(delta)
+
+
+func _process_impl(delta: float) -> void:
 	if not _have_map:
 		_resolve_provider()
 
@@ -213,6 +224,15 @@ func _world_to_map(world: Vector2, map_rect: Rect2) -> Vector2:
 
 
 func _draw() -> void:
+	if is_instance_valid(_perf_probe) and bool(_perf_probe.get("enabled")):
+		var started := int(_perf_probe.call("begin_sample", &"minimap_draw"))
+		_draw_impl()
+		_perf_probe.call("end_sample", &"minimap_draw", started)
+		return
+	_draw_impl()
+
+
+func _draw_impl() -> void:
 	var panel_rect := Rect2(Vector2.ZERO, size)
 	draw_rect(panel_rect, COLOR_BG, true)
 	draw_rect(panel_rect, COLOR_BORDER, false, 1.0)

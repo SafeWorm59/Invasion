@@ -55,9 +55,9 @@ Game AI, pathfinding, Godot Engine, multiplayer games, continuous integration, c
 - Graph build: one observed baseline 6,838 ms; one optimized run 103 ms (98.5% lower). Treat as preliminary, non-repeated timing.
 - Graph: 49 nodes; 272 ordered chamber routes plus an arbitrary-position route passed.
 - Route calls: 2,048,619 µs aggregate and 7,531 µs average for the recorded test run; route batch including geometric assertions took 8,559 ms.
-- Automated tests: 17 Windows `*_test.gd` processes plus the wall probe exited successfully. The multiplayer arena objective test emitted ObjectDB/audio-resource cleanup warnings; investigate and report separately from assertions.
+- Automated tests: latest full Windows and Linux local suites passed 19/19 processes. Live GitHub Actions `Sertin` run 47777528400 passed regression, Godot Web export, exported-file checks, and artifact upload for commit `dd3f2144f570278aaa4e451d328e630ef4b26832` (artifact 15,074,964 bytes). The first hosted run exposed a missing clean-runner export directory; the subsequent run verified its fix.
 - Web export succeeded locally on Windows. Godot Linux installer checksum and selective Web templates succeeded; the full Linux suite attempt is inconclusive. Compose configuration and Dockerfile build check passed.
-- Clearly identify unmeasured claims: live GitHub Actions execution, deployment/rollback, Android performance, live networked sessions, and lifecycle cleanup.
+- Clearly identify unmeasured claims: main-branch protection, self-hosted runner security/deployment, lab deployment/rollback, Android performance, live networked sessions, and lifecycle cleanup. CI success on `Sertin` does not establish these results.
 
 ## 5. Discussion
 

@@ -1,6 +1,8 @@
 
 extends Node2D
 
+@onready var _perf_probe: Node = get_node_or_null("/root/PerformanceProbe")
+
 @export var particle_count: int = 35
 @export var level_bounds: Rect2 = Rect2(-1700, -3150, 3500, 4650)
 @export var drift_speed: float = 9.0
@@ -112,6 +114,15 @@ func _add_particle(pos: Vector2) -> void:
 
 
 func _process(delta: float) -> void:
+	if is_instance_valid(_perf_probe) and bool(_perf_probe.get("enabled")):
+		var started := int(_perf_probe.call("begin_sample", &"ambient_process"))
+		_process_impl(delta)
+		_perf_probe.call("end_sample", &"ambient_process", started)
+		return
+	_process_impl(delta)
+
+
+func _process_impl(delta: float) -> void:
 	_update_accumulator += delta
 	if _update_accumulator < _active_update_interval:
 		return
@@ -132,6 +143,15 @@ func _process(delta: float) -> void:
 
 
 func _draw() -> void:
+	if is_instance_valid(_perf_probe) and bool(_perf_probe.get("enabled")):
+		var started := int(_perf_probe.call("begin_sample", &"ambient_draw"))
+		_draw_impl()
+		_perf_probe.call("end_sample", &"ambient_draw", started)
+		return
+	_draw_impl()
+
+
+func _draw_impl() -> void:
 	for particle in particles:
 		draw_circle(
 			particle.position,

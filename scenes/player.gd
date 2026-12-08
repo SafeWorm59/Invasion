@@ -1,6 +1,8 @@
 
 extends CharacterBody2D
 
+@onready var _perf_probe: Node = get_node_or_null("/root/PerformanceProbe")
+
 const SPEED: float = 200.0
 const SPIKE_COUNT: int = 12
 const DEATH_ANIMATION_DURATION: float = 0.4
@@ -88,6 +90,15 @@ func _register_multiplayer_player() -> void:
 
 
 func _process(delta: float) -> void:
+	if is_instance_valid(_perf_probe) and bool(_perf_probe.get("enabled")):
+		var started := int(_perf_probe.call("begin_sample", &"player_process"))
+		_process_impl(delta)
+		_perf_probe.call("end_sample", &"player_process", started)
+		return
+	_process_impl(delta)
+
+
+func _process_impl(delta: float) -> void:
 	if not is_instance_valid(hud):
 		find_hud()
 		update_health_label()
@@ -143,6 +154,15 @@ func _process(delta: float) -> void:
 		queue_redraw()
 
 func _physics_process(delta: float) -> void:
+	if is_instance_valid(_perf_probe) and bool(_perf_probe.get("enabled")):
+		var started := int(_perf_probe.call("begin_sample", &"player_physics"))
+		_physics_process_impl(delta)
+		_perf_probe.call("end_sample", &"player_physics", started)
+		return
+	_physics_process_impl(delta)
+
+
+func _physics_process_impl(delta: float) -> void:
 	if MultiplayerSession.is_session_active and not is_multiplayer_authority():
 		return
 
@@ -282,6 +302,15 @@ func find_hud() -> void:
 
 
 func find_player_assisted_target(delta: float) -> Node2D:
+	if is_instance_valid(_perf_probe) and bool(_perf_probe.get("enabled")):
+		var started := int(_perf_probe.call("begin_sample", &"player_entity_scan"))
+		var result := _find_player_assisted_target_impl(delta)
+		_perf_probe.call("end_sample", &"player_entity_scan", started)
+		return result
+	return _find_player_assisted_target_impl(delta)
+
+
+func _find_player_assisted_target_impl(delta: float) -> Node2D:
 	if (
 		is_instance_valid(_assisted_target_cache)
 		and _assisted_target_cache.get("player_assisting") == true
@@ -393,15 +422,29 @@ func is_position_clear(
 	query.collide_with_areas = false
 	query.margin = 1.0
 
+	var query_started := -1
+	if is_instance_valid(_perf_probe) and bool(_perf_probe.get("enabled")):
+		query_started = int(_perf_probe.call("begin_sample", &"collision_query"))
 	var results: Array[Dictionary] = space_state.intersect_shape(
 		query,
 		8
 	)
+	if query_started >= 0:
+		_perf_probe.call("end_sample", &"collision_query", query_started)
 
 	return results.is_empty()
 
 
 func _draw() -> void:
+	if is_instance_valid(_perf_probe) and bool(_perf_probe.get("enabled")):
+		var started := int(_perf_probe.call("begin_sample", &"player_draw"))
+		_draw_impl()
+		_perf_probe.call("end_sample", &"player_draw", started)
+		return
+	_draw_impl()
+
+
+func _draw_impl() -> void:
 	if is_dead:
 		var progress: float = clampf(
 			death_timer / DEATH_ANIMATION_DURATION,

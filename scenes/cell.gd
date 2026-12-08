@@ -1,5 +1,7 @@
 extends Node2D
 
+@onready var _perf_probe: Node = get_node_or_null("/root/PerformanceProbe")
+
 const MINION_SCENE = preload("res://scenes/minion.tscn")
 const MINION_MIN_COUNT: int = 1
 const MINION_MAX_COUNT: int = 2
@@ -80,6 +82,15 @@ func _ready() -> void:
 
 
 func _draw() -> void:
+	if is_instance_valid(_perf_probe) and bool(_perf_probe.get("enabled")):
+		var started := int(_perf_probe.call("begin_sample", &"host_cell_draw"))
+		_draw_impl()
+		_perf_probe.call("end_sample", &"host_cell_draw", started)
+		return
+	_draw_impl()
+
+
+func _draw_impl() -> void:
 	if eliminated:
 		var progress: float = clampf(
 			elimination_timer / ELIMINATION_DURATION,
@@ -318,6 +329,15 @@ func prepare_fragments() -> void:
 
 
 func _process(delta: float) -> void:
+	if is_instance_valid(_perf_probe) and bool(_perf_probe.get("enabled")):
+		var started := int(_perf_probe.call("begin_sample", &"host_cell_process"))
+		_process_impl(delta)
+		_perf_probe.call("end_sample", &"host_cell_process", started)
+		return
+	_process_impl(delta)
+
+
+func _process_impl(delta: float) -> void:
 	if (
 		MultiplayerSession.is_session_active
 		and not MultiplayerSession.is_host

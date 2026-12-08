@@ -1,5 +1,7 @@
 extends Node2D
 
+@onready var _perf_probe: Node = get_node_or_null("/root/PerformanceProbe")
+
 const RESTRAINT_SCAN_INTERVAL: float = 0.1
 
 var total_neutrophils: int = 0
@@ -45,6 +47,15 @@ func _ready() -> void:
 
 
 func _on_neutrophil_defeated(neutrophil: Node) -> void:
+	if is_instance_valid(_perf_probe) and bool(_perf_probe.get("enabled")):
+		var started := int(_perf_probe.call("begin_sample", &"neutrophil_signal"))
+		_on_neutrophil_defeated_impl(neutrophil)
+		_perf_probe.call("end_sample", &"neutrophil_signal", started)
+		return
+	_on_neutrophil_defeated_impl(neutrophil)
+
+
+func _on_neutrophil_defeated_impl(neutrophil: Node) -> void:
 	if not is_instance_valid(neutrophil) or neutrophil.get("defeated") != true:
 		return
 

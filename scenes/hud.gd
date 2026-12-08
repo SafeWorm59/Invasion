@@ -1,6 +1,8 @@
 
 extends CanvasLayer
 
+@onready var _perf_probe: Node = get_node_or_null("/root/PerformanceProbe")
+
 const Minimap := preload("res://scenes/minimap.gd")
 const LungsMap := preload("res://scenes/lungs_map.gd")
 const MobileControls := preload("res://scenes/mobile_controls.gd")
@@ -11,8 +13,8 @@ const DEFEND_ICON: Texture2D = preload("res://assets/ui/defend.svg")
 const JOIN_ATTACK_ICON: Texture2D = preload("res://assets/ui/join_attack.svg")
 const ENEMY_GROUPS: Array[String] = ["immune_cells", "nkt_cells"]
 const CONTEXT_SCAN_INTERVAL: float = 0.1
-const DIAGNOSTICS_UPDATE_INTERVAL: float = 2.0
-const PERFORMANCE_SAMPLE_WINDOW_SECONDS: float = 2.0
+const DIAGNOSTICS_UPDATE_INTERVAL: float = 5.0
+const PERFORMANCE_SAMPLE_WINDOW_SECONDS: float = 5.0
 
 @export var performance_diagnostics_enabled: bool = false
 
@@ -62,6 +64,7 @@ var _diagnostic_process_times: Array[float] = []
 var _diagnostic_physics_times: Array[float] = []
 var _diagnostic_draw_calls: Array[float] = []
 var _performance_toggle_button: Button
+var _performance_ui_visible: bool = true
 var _teammate_panel: PanelContainer
 var _teammate_rows: VBoxContainer
 var _low_health_vignette: Node
@@ -113,6 +116,12 @@ func _ready() -> void:
 	if not use_mobile_controls:
 		_create_context_action_button()
 	_create_performance_diagnostics()
+	if OS.has_feature("mobile") and OS.is_debug_build():
+		var diagnostic_controls := Control.new()
+		diagnostic_controls.set_script(
+			preload("res://scenes/performance_diagnostic_controls.gd")
+		)
+		add_child(diagnostic_controls)
 	get_viewport().size_changed.connect(_fit_to_safe_area)
 	_fit_to_safe_area()
 	call_deferred("_configure_multiplayer_role")
@@ -711,6 +720,15 @@ func _can_keep_join_target(player: Node2D, target: Node2D) -> bool:
 
 
 func update_context_action(delta: float) -> void:
+	if is_instance_valid(_perf_probe) and bool(_perf_probe.get("enabled")):
+		var started := int(_perf_probe.call("begin_sample", &"hud_entity_scan"))
+		_update_context_action_impl(delta)
+		_perf_probe.call("end_sample", &"hud_entity_scan", started)
+		return
+	_update_context_action_impl(delta)
+
+
+func _update_context_action_impl(delta: float) -> void:
 	if MultiplayerSession.is_session_active and _local_multiplayer_role == "dendritic":
 		_mobile_controls.set_interaction_label("ALERT")
 		_refresh_context_action_button()
@@ -1142,6 +1160,15 @@ func _exit_tree() -> void:
 
 
 func _process(delta: float) -> void:
+	if is_instance_valid(_perf_probe) and bool(_perf_probe.get("enabled")):
+		var started := int(_perf_probe.call("begin_sample", &"hud_process"))
+		_process_impl(delta)
+		_perf_probe.call("end_sample", &"hud_process", started)
+		return
+	_process_impl(delta)
+
+
+func _process_impl(delta: float) -> void:
 	if MultiplayerSession.is_session_active:
 		_update_readiness_overlay()
 	_context_scan_timer += delta
@@ -1304,13 +1331,16 @@ func _update_performance_diagnostics() -> void:
 		float(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED))
 		/ 1048576.0
 	)
+	var subsystem_samples: Dictionary = _perf_probe.call("consume_window") if is_instance_valid(_perf_probe) else {}
+	var subsystem_line := _format_subsystem_samples(subsystem_samples)
 
 	_performance_label.text = (
 		"FPS avg/now: %.1f/%d  frame ms p50/p90/p99: %.1f/%.1f/%.1f\n"
 		+ "Process/physics ms: %.2f/%.2f  draw calls avg/peak: %.0f/%.0f\n"
 		+ "Nodes/bodies: %d/%d  memory static/render MB: %.0f/%.0f\n"
 		+ "Immune/minion/chemical: %d/%d/%d\n"
-		+ "Lung routes/s: %.1f  geometry queries/s: %.0f"
+		+ "Lung routes/s: %.1f  geometry queries/s: %.0f\n"
+		+ "Script total ms/5s: %s"
 	) % [
 		average_fps,
 		Engine.get_frames_per_second(),
@@ -1330,12 +1360,53 @@ func _update_performance_diagnostics() -> void:
 		particle_count,
 		route_rate,
 		geometry_rate,
+		subsystem_line,
 	]
+	var sample := (
+		"ANDROID_PERF_SAMPLE window_s=%.2f frames=%d fps=%.1f p50=%.1f p90=%.1f p99=%.1f "
+		+ "process_ms=%.2f physics_ms=%.2f draw_calls_avg=%.0f peak=%.0f "
+		+ "immune=%d minions=%d particles=%d"
+	) % [
+		_diagnostic_elapsed,
+		_diagnostic_frame_times.size(),
+		average_fps,
+		_percentile(sorted_frames, 0.50),
+		_percentile(sorted_frames, 0.90),
+		_percentile(sorted_frames, 0.99),
+		_mean(sorted_process),
+		_mean(sorted_physics),
+		draw_calls_average,
+		draw_calls_peak,
+		enemy_count,
+		minion_count,
+		particle_count,
+	]
+	print(sample)
+	print("ANDROID_SYS_SAMPLE window_s=%.2f data=%s" % [_diagnostic_elapsed, subsystem_samples])
 	_diagnostic_elapsed = 0.0
 	_diagnostic_frame_times.clear()
 	_diagnostic_process_times.clear()
 	_diagnostic_physics_times.clear()
 	_diagnostic_draw_calls.clear()
+
+
+func _format_subsystem_samples(samples: Dictionary) -> String:
+	var labels: Array[StringName] = [
+		&"player_process", &"player_physics", &"player_draw",
+		&"immune_physics", &"immune_draw", &"target_acquisition",
+		&"immune_group_scan", &"player_entity_scan", &"host_cell_process",
+		&"host_cell_draw", &"hud_process", &"hud_entity_scan",
+		&"minimap_process", &"minimap_draw", &"muscle_lining_build",
+		&"muscle_lining_draw", &"collision_query", &"ambient_process",
+		&"ambient_draw", &"neutrophil_signal"
+	]
+	var parts: PackedStringArray = PackedStringArray()
+	for label in labels:
+		var stats: Dictionary = samples.get(String(label), {})
+		if stats.is_empty():
+			continue
+		parts.append("%s=%.2f/%d" % [String(label), float(stats["total_ms"]), int(stats["calls"])])
+	return ", ".join(parts) if not parts.is_empty() else "no samples"
 
 
 func _toggle_performance_diagnostics() -> void:
@@ -1345,9 +1416,15 @@ func _toggle_performance_diagnostics() -> void:
 
 func _set_performance_diagnostics_enabled(enabled: bool) -> void:
 	performance_diagnostics_enabled = enabled
+	if is_instance_valid(_perf_probe):
+		_perf_probe.call(
+			"set_enabled",
+			enabled and OS.has_feature("mobile") and OS.is_debug_build()
+		)
 	if is_instance_valid(_performance_panel):
-		_performance_panel.visible = enabled
+		_performance_panel.visible = enabled and _performance_ui_visible
 	if is_instance_valid(_performance_toggle_button):
+		_performance_toggle_button.visible = _performance_ui_visible
 		_performance_toggle_button.text = "PERF ON" if enabled else "PERF"
 	LungsMap.set_performance_diagnostics_enabled(enabled)
 	_diagnostics_update_timer = DIAGNOSTICS_UPDATE_INTERVAL
@@ -1356,6 +1433,14 @@ func _set_performance_diagnostics_enabled(enabled: bool) -> void:
 	_diagnostic_process_times.clear()
 	_diagnostic_physics_times.clear()
 	_diagnostic_draw_calls.clear()
+
+
+func set_performance_diagnostics_ui_visible(visible: bool) -> void:
+	_performance_ui_visible = visible
+	if is_instance_valid(_performance_panel):
+		_performance_panel.visible = visible and performance_diagnostics_enabled
+	if is_instance_valid(_performance_toggle_button):
+		_performance_toggle_button.visible = visible
 
 
 func _mean(samples: Array[float]) -> float:
