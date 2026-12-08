@@ -1381,7 +1381,12 @@ func _update_performance_diagnostics() -> void:
 		particle_count,
 	]
 	print(sample)
-	print("ANDROID_SYS_SAMPLE window_s=%.2f data=%s" % [_diagnostic_elapsed, subsystem_samples])
+	for subsystem_name in subsystem_samples:
+			print("ANDROID_SYS_SAMPLE window_s=%.2f subsystem=%s data=%s" % [
+				_diagnostic_elapsed,
+				String(subsystem_name),
+				subsystem_samples[subsystem_name]
+			])
 	_diagnostic_elapsed = 0.0
 	_diagnostic_frame_times.clear()
 	_diagnostic_process_times.clear()
@@ -1392,7 +1397,7 @@ func _update_performance_diagnostics() -> void:
 func _format_subsystem_samples(samples: Dictionary) -> String:
 	var labels: Array[StringName] = [
 		&"player_process", &"player_physics", &"player_draw",
-		&"immune_physics", &"immune_draw", &"target_acquisition",
+		&"immune_physics", &"immune_move_and_slide", &"immune_draw", &"target_acquisition",
 		&"immune_group_scan", &"player_entity_scan", &"host_cell_process",
 		&"host_cell_draw", &"hud_process", &"hud_entity_scan",
 		&"minimap_process", &"minimap_draw", &"muscle_lining_build",

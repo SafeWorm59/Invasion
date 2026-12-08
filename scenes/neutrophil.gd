@@ -160,7 +160,7 @@ func _physics_process_impl(delta: float) -> void:
 			attack_timer = 0.0
 			_attack_target = null
 			velocity = Vector2.ZERO
-			move_and_slide()
+			_profiled_move_and_slide()
 			queue_redraw()
 			return
 		attack_timer += delta
@@ -170,7 +170,7 @@ func _physics_process_impl(delta: float) -> void:
 			attack_active = false
 			perform_attack()
 
-		move_and_slide()
+		_profiled_move_and_slide()
 		queue_redraw()
 		return
 
@@ -192,7 +192,7 @@ func _physics_process_impl(delta: float) -> void:
 			if distance <= attack_range and cooldown_timer <= 0.0:
 				start_attack(attack_cooldown)
 				velocity = Vector2.ZERO
-				move_and_slide()
+				_profiled_move_and_slide()
 				queue_redraw()
 				return
 			var direction: Vector2 = global_position.direction_to(
@@ -253,7 +253,7 @@ func _physics_process_impl(delta: float) -> void:
 				)
 				velocity = direction * patrol_speed
 
-	move_and_slide()
+	_profiled_move_and_slide()
 
 
 func choose_next_patrol_target() -> void:
@@ -767,3 +767,12 @@ func release_death_chemical_alert(
 		"Fallen neutrophil released %d chemical signaling particles!",
 		[DEATH_CYTOKINE_PARTICLE_COUNT]
 	)
+
+
+func _profiled_move_and_slide() -> void:
+	if is_instance_valid(_perf_probe) and bool(_perf_probe.get("enabled")):
+		var started := int(_perf_probe.call("begin_sample", &"immune_move_and_slide"))
+		move_and_slide()
+		_perf_probe.call("end_sample", &"immune_move_and_slide", started)
+		return
+	move_and_slide()

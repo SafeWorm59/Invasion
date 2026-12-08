@@ -13,6 +13,7 @@ const MODE_NAMES := [
 	"PERF UI OFF",
 	"ORIGINAL LINING",
 	"PERF BASELINE",
+	"TISSUE OFF",
 ]
 
 var _mode: int = 0
@@ -21,7 +22,7 @@ var _saved_renderer_states: Dictionary = {}
 var _original_content_size: Vector2i
 var _original_scale_mode: int
 var _original_scale_factor: float
-var _button: Button
+var _button: OptionButton
 var _hud: Node
 var _menu_button: Button
 var _menu_expanded: bool = false
@@ -36,12 +37,14 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	position = Vector2(0.0, 0.0)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_button = Button.new()
+	_button = OptionButton.new()
 	_button.name = "DiagnosticModeButton"
-	_button.text = "DIAG: BASE"
+	for i in range(MODE_NAMES.size()):
+		_button.add_item(MODE_NAMES[i], i)
+	_button.select(0)
 	_button.custom_minimum_size = Vector2(142.0, 38.0)
 	_button.mouse_filter = Control.MOUSE_FILTER_STOP
-	_button.pressed.connect(_cycle_mode)
+	_button.item_selected.connect(set_diagnostic_mode)
 	add_child(_button)
 
 	_menu_button = Button.new()
@@ -65,11 +68,12 @@ func _exit_tree() -> void:
 
 func set_diagnostic_mode(mode: int) -> void:
 	_mode = clampi(mode, 0, MODE_NAMES.size() - 1)
+	print("ANDROID_DIAG_MODE index=%d name=%s" % [_mode, MODE_NAMES[_mode]])
 	_restore_mode()
 	if _mode != 0:
 		_apply_mode(_mode)
 	if is_instance_valid(_button):
-		_button.text = "DIAG: " + MODE_NAMES[_mode]
+		_button.select(_mode)
 	_update_menu_visibility()
 
 
@@ -172,6 +176,13 @@ func _apply_mode(mode: int) -> void:
 					break
 		9:
 			_open_performance_baseline(scene)
+		10:
+			var tissue := scene.get_node_or_null("Environment/Tissue") as CanvasItem
+			if is_instance_valid(tissue):
+				_set_item_visible(tissue, false)
+				print("ANDROID_TISSUE_ISOLATION matched=1")
+			else:
+				print("ANDROID_TISSUE_ISOLATION matched=0")
 
 
 func _open_performance_baseline(scene: Node) -> void:

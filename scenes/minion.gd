@@ -316,29 +316,39 @@ func _update_capture_formation_direction(target_node: Node2D) -> void:
 
 
 func is_contributing_to_restraint(target_node: Node2D) -> bool:
-	if (
-		dying
-		or being_engulfed
-		or dissolved
-		or (
-			_has_property(target_node, "defeated")
-			and target_node.get("defeated") == true
-		)
-		or (
-			_has_property(target_node, "eliminated")
-			and target_node.get("eliminated") == true
-		)
-		or capture_target != target_node
-	):
+	if dying or being_engulfed or dissolved:
 		return false
-	return (
+
+	if not is_instance_valid(target_node):
+		return false
+
+	if capture_target != target_node:
+		return false
+
+	if not (
 		command_mode == CommandMode.CAPTURE
 		or (
 			command_mode == CommandMode.DEFEND
 			and _defend_order_active
 			and _cached_defend_target == target_node
 		)
-	)
+	):
+		return false
+
+	if (
+		_has_property(target_node, "defeated")
+		and target_node.get("defeated") == true
+	):
+		return false
+
+	if (
+		_has_property(target_node, "eliminated")
+		and target_node.get("eliminated") == true
+	):
+		return false
+
+	return true
+
 
 
 func _owner_has_defending_minion() -> bool:

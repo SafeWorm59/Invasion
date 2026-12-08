@@ -87,11 +87,14 @@ void fragment() {
 	float vy = clamp((p.y - top_y) / max(bottom_y - top_y, 1.0), 0.0, 1.0);
 
 	// ---- Cavity floor -----------------------------------------------------
+	vec3 cavity = vec3(0.0);
+	vec3 wall = vec3(0.0);
+	if (d < 2.0) {
 	vec3 cav_hi = vec3(0.247, 0.110, 0.146);
 	vec3 cav_mid = vec3(0.208, 0.089, 0.124);
 	vec3 cav_low = vec3(0.150, 0.060, 0.096);
 	vec3 cav_deep = vec3(0.108, 0.042, 0.074);
-	vec3 cavity = mix(cav_hi, cav_mid, smoothstep(0.00, 0.36, vy));
+	cavity = mix(cav_hi, cav_mid, smoothstep(0.00, 0.36, vy));
 	cavity = mix(cavity, cav_low, smoothstep(0.34, 0.76, vy));
 	cavity = mix(cavity, cav_deep, smoothstep(0.74, 1.00, vy));
 
@@ -109,12 +112,14 @@ void fragment() {
 	cavity *= mix(1.0, 0.58, edge);
 
 	// ---- Muscle wall ------------------------------------------------------
+	}
+	if (d > -2.0) {
 	float t = clamp(d / WALL_DEPTH, 0.0, 1.0);
 	vec3 w0 = vec3(0.352, 0.166, 0.205);
 	vec3 w1 = vec3(0.223, 0.098, 0.133);
 	vec3 w2 = vec3(0.112, 0.044, 0.071);
 	vec3 w3 = vec3(0.032, 0.012, 0.024);
-	vec3 wall = mix(w0, w1, smoothstep(0.00, 0.11, t));
+	wall = mix(w0, w1, smoothstep(0.00, 0.11, t));
 	wall = mix(wall, w2, smoothstep(0.10, 0.44, t));
 	wall = mix(wall, w3, smoothstep(0.42, 1.00, t));
 
@@ -128,6 +133,7 @@ void fragment() {
 	// A faint mucosal lip keeps the boundary readable without a glowing rim.
 	wall += vec3(0.016, 0.006, 0.009) * (1.0 - smoothstep(0.0, 16.0, abs(d)));
 
+	}
 	vec3 col = mix(cavity, wall, smoothstep(-2.0, 2.0, d));
 	COLOR = vec4(col, 1.0);
 }

@@ -1,5 +1,11 @@
 @tool
 extends Node2D
+
+const OutlineMesh := preload("res://scripts/antialiased_outline_mesh.gd")
+
+@export var mesh_outlines_enabled: bool = true
+
+var _outline_meshes: Array[ArrayMesh] = []
 const Map := preload("res://scenes/pharynx_map.gd")
 
 ## Regional mucosal relief for one anatomical region.
@@ -21,6 +27,7 @@ func _ready() -> void:
 
 
 func _draw() -> void:
+	_outline_meshes.clear()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3300 + region * 97
 
@@ -54,11 +61,7 @@ func _draw_chamber(index: int, rng: RandomNumberGenerator) -> void:
 	for k in [0.90, 0.79]:
 		var ring := _ellipse(c, r.x * k, r.y * k, 64)
 		ring.append(ring[0])
-		draw_polyline(
-			ring,
-			Color(ruga_color.r, ruga_color.g, ruga_color.b, 0.05),
-			6.0, true
-		)
+		_draw_region_outline(ring, Color(ruga_color.r, ruga_color.g, ruga_color.b, 0.05), 6.0)
 
 	# Transverse rugae: broad, soft folds across the floor of the chamber.
 	var count := 3 + int(r.y / 420.0)
@@ -94,3 +97,24 @@ func _draw_corridor(index: int) -> void:
 		Map.ribbon(PackedVector2Array([a, b]), PackedFloat32Array([w * 0.5, w * 0.5])),
 		Color(depth_color.r, depth_color.g, depth_color.b, 0.05)
 	)
+
+
+func _draw_region_outline(
+	points: PackedVector2Array,
+	color: Color,
+	width: float
+) -> void:
+	if mesh_outlines_enabled:
+		var mesh := OutlineMesh.build(points, width, color)
+
+		if mesh.get_surface_count() > 0:
+			_outline_meshes.append(mesh)
+			draw_mesh(mesh, null)
+			return
+
+	draw_polyline(points, color, width, true)
+
+
+func set_mesh_outlines_enabled(enabled: bool) -> void:
+	mesh_outlines_enabled = enabled
+	queue_redraw()
