@@ -27,3 +27,7 @@ Invasion/
 # Development variant / backup scenes (not for publication)
 scenes/pharynx_legacy_backup.tscn
 scenes/pharynx_new.tscn
+
+# Generated Android builds
+*.apk
+*.idsig
