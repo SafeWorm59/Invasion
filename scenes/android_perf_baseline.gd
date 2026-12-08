@@ -34,6 +34,7 @@ const STATIC_NODE_NAMES := [
 var reference_position := Vector2(-744.0, -2905.0)
 var _mode: int = 0
 var _level: Node2D
+var _standalone_player: CharacterBody2D
 var _camera: Camera2D
 var _label: Label
 var _elapsed := 0.0
@@ -106,13 +107,15 @@ func _create_controls() -> void:
 	layer.name = "BaselineControls"
 	add_child(layer)
 	var panel := PanelContainer.new()
-	panel.position = Vector2(12.0, 12.0)
+	panel.position = Vector2((get_viewport().get_visible_rect().size.x - 520.0) * 0.5, 110.0)
 	panel.custom_minimum_size = Vector2(520.0, 166.0)
 	layer.add_child(panel)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 4)
 	panel.add_child(column)
 	_label = Label.new()
+	_label.clip_text = true
+	_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_label.name = "BaselineReadout"
 	_label.add_theme_font_size_override("font_size", 14)
 	_label.text = "ANDROID PERFORMANCE BASELINE"
@@ -142,6 +145,10 @@ func _previous_mode() -> void:
 
 
 func _apply_mode() -> void:
+	if is_instance_valid(_standalone_player):
+		remove_child(_standalone_player)
+		_standalone_player.queue_free()
+		_standalone_player = null
 	if is_instance_valid(_level):
 		remove_child(_level)
 		_level.queue_free()
@@ -158,6 +165,7 @@ func _apply_mode() -> void:
 		var player := player_scene.instantiate() as CharacterBody2D
 		player.position = reference_position
 		add_child(player)
+		_standalone_player = player
 		var player_camera := player.get_node_or_null("Camera2D") as Camera2D
 		if player_camera != null:
 			player_camera.enabled = false

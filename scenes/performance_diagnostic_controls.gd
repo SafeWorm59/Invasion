@@ -19,13 +19,19 @@ var _mode: int = 0
 var _saved_visibility: Dictionary = {}
 var _saved_renderer_states: Dictionary = {}
 var _original_content_size: Vector2i
+var _original_scale_mode: int
+var _original_scale_factor: float
 var _button: Button
 var _hud: Node
+var _menu_button: Button
+var _menu_expanded: bool = false
 
 
 func _ready() -> void:
 	_hud = get_parent()
 	_original_content_size = get_window().content_scale_size
+	_original_scale_mode = get_window().content_scale_mode
+	_original_scale_factor = get_window().content_scale_factor
 	name = "PerformanceDiagnosticControls"
 	set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	position = Vector2(0.0, 0.0)
@@ -37,7 +43,17 @@ func _ready() -> void:
 	_button.mouse_filter = Control.MOUSE_FILTER_STOP
 	_button.pressed.connect(_cycle_mode)
 	add_child(_button)
+
+	_menu_button = Button.new()
+	_menu_button.name = "DiagnosticsMenuButton"
+	_menu_button.text = "Diagnostics +"
+	_menu_button.custom_minimum_size = Vector2(150.0, 38.0)
+	_menu_button.mouse_filter = Control.MOUSE_FILTER_STOP
+	_menu_button.pressed.connect(_toggle_menu)
+	add_child(_menu_button)
+
 	_position_button()
+	_update_menu_visibility()
 	get_viewport().size_changed.connect(_position_button)
 
 
@@ -54,6 +70,7 @@ func set_diagnostic_mode(mode: int) -> void:
 		_apply_mode(_mode)
 	if is_instance_valid(_button):
 		_button.text = "DIAG: " + MODE_NAMES[_mode]
+	_update_menu_visibility()
 
 
 func get_diagnostic_mode() -> int:
@@ -67,20 +84,47 @@ func _cycle_mode() -> void:
 func _position_button() -> void:
 	if not is_instance_valid(_button):
 		return
-	var size := get_viewport().get_visible_rect().size
-	_button.position = Vector2(maxf(8.0, size.x - 154.0), 218.0)
+
+	var health := _hud.get_node_or_null("HealthPanel") as Control
+	if not is_instance_valid(health):
+		return
+
+	var base := health.position + Vector2(0.0, health.size.y + 8.0)
+
+	if is_instance_valid(_menu_button):
+		_menu_button.position = base
+
+	_button.position = base + Vector2(82.0, 44.0)
+
+	var perf := _hud.get_node_or_null("PerformanceDiagnosticsToggle") as Button
+	if is_instance_valid(perf):
+		perf.position = base + Vector2(0.0, 44.0)
+
+
+func _toggle_menu() -> void:
+	_menu_expanded = not _menu_expanded
+	_update_menu_visibility()
+
+
+func _update_menu_visibility() -> void:
+	if is_instance_valid(_menu_button):
+		_menu_button.text = "Diagnostics -" if _menu_expanded else "Diagnostics +"
+
+	if is_instance_valid(_button):
+		_button.visible = _menu_expanded
+
+	var perf := _hud.get_node_or_null("PerformanceDiagnosticsToggle") as Button
+	if is_instance_valid(perf):
+		perf.visible = _menu_expanded and _mode != 7
+
 
 
 func _apply_mode(mode: int) -> void:
 	if mode == 1:
 		var window := get_window()
-		var source_size := _original_content_size
-		if source_size == Vector2i.ZERO:
-			source_size = Vector2i(1280, 720)
-		window.content_scale_size = Vector2i(
-			maxi(1, roundi(float(source_size.x) * 0.75)),
-			maxi(1, roundi(float(source_size.y) * 0.75))
-		)
+		window.content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
+		window.content_scale_size = _original_content_size
+		window.content_scale_factor = _original_scale_factor
 		return
 
 	var scene := get_tree().current_scene
@@ -197,8 +241,10 @@ func _restore_mode() -> void:
 	_saved_visibility.clear()
 	if is_instance_valid(get_window()):
 		get_window().content_scale_size = _original_content_size
+		get_window().content_scale_mode = _original_scale_mode
+		get_window().content_scale_factor = _original_scale_factor
 	if is_instance_valid(_hud) and _hud.has_method("set_performance_diagnostics_ui_visible"):
 		_hud.call(
 			"set_performance_diagnostics_ui_visible",
-			bool(_hud.get("performance_diagnostics_enabled"))
+			true
 		)

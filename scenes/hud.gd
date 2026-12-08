@@ -213,25 +213,22 @@ func _fit_to_safe_area() -> void:
 		_minimap.apply_safe_area(safe_rect, viewport_size)
 
 	if is_instance_valid(_performance_panel):
-		_performance_panel.anchor_left = 1.0
-		_performance_panel.anchor_right = 1.0
+		_performance_panel.anchor_left = 0.0
+		_performance_panel.anchor_right = 0.0
 		_performance_panel.anchor_top = 0.0
 		_performance_panel.anchor_bottom = 0.0
+		_performance_panel.offset_left = health_panel.position.x
 		_performance_panel.offset_right = (
-			safe_rect.end.x - viewport_size.x - 16.0
+			_performance_panel.offset_left + 370.0
 		)
-		_performance_panel.offset_left = (
-			_performance_panel.offset_right - 370.0
+		_performance_panel.offset_top = (
+			health_panel.position.y + health_panel.size.y + 98.0
 		)
-		_performance_panel.offset_top = safe_rect.position.y + 310.0
 		_performance_panel.offset_bottom = (
 			_performance_panel.offset_top + 150.0
 		)
 	if is_instance_valid(_performance_toggle_button):
-		_performance_toggle_button.position = Vector2(
-			safe_rect.end.x - 94.0,
-			safe_rect.position.y + 268.0
-		)
+		_performance_toggle_button.position = health_panel.position + Vector2(0.0, health_panel.size.y + 52.0)
 
 	if is_instance_valid(notification_box):
 		var center_delta_x := safe_rect.get_center().x - viewport_size.x * 0.5
@@ -1270,6 +1267,8 @@ func _create_performance_diagnostics() -> void:
 	_performance_panel.add_theme_stylebox_override("panel", panel_style)
 
 	_performance_label = Label.new()
+	_performance_label.clip_text = true
+	_performance_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_performance_label.name = "Readout"
 	_performance_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_performance_label.add_theme_font_size_override("font_size", 12)

@@ -31,3 +31,5 @@ scenes/pharynx_new.tscn
 # Generated Android builds
 *.apk
 *.idsig
+/builds/validation/
+/docs/screenshots/*.png.import

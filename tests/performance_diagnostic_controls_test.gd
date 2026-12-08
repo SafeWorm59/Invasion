@@ -36,7 +36,7 @@ func _run() -> void:
 	var performance_readout := Label.new()
 	performance_readout.name = "Readout"
 	performance_panel.add_child(performance_readout)
-	var performance_toggle := Control.new()
+	var performance_toggle := Button.new()
 	performance_toggle.name = "PerformanceDiagnosticsToggle"
 	hud.add_child(performance_toggle)
 
@@ -64,6 +64,24 @@ func _run() -> void:
 	controller.set_script(controller_script)
 	hud.add_child(controller)
 	await process_frame
+
+	var menu_button := controller.get_node("DiagnosticsMenuButton") as Button
+	var mode_button := controller.get_node("DiagnosticModeButton") as Button
+
+	_expect(menu_button.visible, "Diagnostics menu button is hidden.")
+	_expect(not mode_button.visible, "Diagnostic menu must start collapsed.")
+	_expect(not performance_toggle.visible, "PERF must start collapsed.")
+
+	menu_button.pressed.emit()
+	_expect(mode_button.visible, "Expanding menu did not reveal DIAG.")
+	_expect(performance_toggle.visible, "Expanding menu did not reveal PERF.")
+
+	menu_button.pressed.emit()
+	_expect(not mode_button.visible, "Collapsing menu did not hide DIAG.")
+	_expect(not performance_toggle.visible, "Collapsing menu did not hide PERF.")
+	_expect(menu_button.visible, "Collapsing menu hid its toggle.")
+
+	menu_button.pressed.emit()
 
 	controller.call("set_diagnostic_mode", 2)
 	_expect(not lining.visible, "Static lining diagnostic did not hide the lining.")
@@ -104,15 +122,22 @@ func _run() -> void:
 
 	var window := root as Window
 	var native_content_size: Vector2i = window.content_scale_size
+	var native_scale_mode := window.content_scale_mode
+	var native_scale_factor := window.content_scale_factor
 	controller.call("set_diagnostic_mode", 1)
 	_expect(
-		window.content_scale_size != native_content_size,
-		"Reduced-resolution diagnostic did not change the render content size."
+		window.content_scale_mode == Window.CONTENT_SCALE_MODE_VIEWPORT and window.content_scale_size == native_content_size,
+		"Viewport diagnostic did not preserve logical content size."
 	)
 	controller.call("set_diagnostic_mode", 0)
 	_expect(
 		window.content_scale_size == native_content_size,
 		"Returning to baseline did not restore native content size."
+	)
+	_expect(window.content_scale_mode == native_scale_mode, "Stretch mode was not restored.")
+	_expect(
+		window.content_scale_factor == native_scale_factor,
+		"Scale factor was not restored."
 	)
 
 	controller.call("set_diagnostic_mode", 7)
