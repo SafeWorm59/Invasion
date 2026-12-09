@@ -1428,8 +1428,12 @@ func _set_performance_diagnostics_enabled(enabled: bool) -> void:
 	if is_instance_valid(_performance_panel):
 		_performance_panel.visible = enabled and _performance_ui_visible
 	if is_instance_valid(_performance_toggle_button):
-		_performance_toggle_button.visible = _performance_ui_visible
+		_performance_toggle_button.visible = false
 		_performance_toggle_button.text = "PERF ON" if enabled else "PERF"
+		var controls := get_node_or_null("PerformanceDiagnosticControls")
+		if is_instance_valid(controls):
+			controls.call_deferred("_position_button")
+			controls.call_deferred("_update_menu_visibility")
 	LungsMap.set_performance_diagnostics_enabled(enabled)
 	_diagnostics_update_timer = DIAGNOSTICS_UPDATE_INTERVAL
 	_diagnostic_elapsed = 0.0
@@ -1444,7 +1448,7 @@ func set_performance_diagnostics_ui_visible(visible: bool) -> void:
 	if is_instance_valid(_performance_panel):
 		_performance_panel.visible = visible and performance_diagnostics_enabled
 	if is_instance_valid(_performance_toggle_button):
-		_performance_toggle_button.visible = visible
+		_performance_toggle_button.visible = false
 
 
 func _mean(samples: Array[float]) -> float:

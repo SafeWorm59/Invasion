@@ -344,6 +344,7 @@ func _process_impl(delta: float) -> void:
 		and get_tree().current_scene != null
 		and get_tree().current_scene.is_in_group("multiplayer_arena")
 	):
+		_update_replication_countdown()
 		return
 	if eliminated:
 		elimination_timer = min(

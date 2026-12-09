@@ -47,6 +47,7 @@ func _create_mobile_toggle() -> void:
 	_mobile_toggle = Button.new()
 	_mobile_toggle.name = "MobileDiagnosticsToggle"
 	_mobile_toggle.text = "PERF"
+	_mobile_toggle.visible = false
 	_mobile_toggle.tooltip_text = "Toggle performance diagnostics"
 	_mobile_toggle.custom_minimum_size = MOBILE_TOGGLE_SIZE
 	_mobile_toggle.focus_mode = Control.FOCUS_NONE

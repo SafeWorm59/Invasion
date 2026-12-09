@@ -35,6 +35,8 @@ const CRITICAL_ARENA_PROPERTIES: Array[String] = [
 	"infected",
 	"arena_objective_complete",
 	"replication_started",
+	"replication_remaining",
+	"warning_active",
 	"alert_active",
 	"restrained",
 	"player_assisting",
@@ -381,7 +383,10 @@ func apply_authoritative_player_damage(peer_id: int, amount: int) -> void:
 		or not _match_ready
 	):
 		return
-	var player := _player_nodes.get(peer_id) as Node2D
+	var player_ref: Variant = _player_nodes.get(peer_id)
+	var player: Node2D = null
+	if is_instance_valid(player_ref):
+		player = player_ref as Node2D
 	if not is_instance_valid(player):
 		return
 	var state := get_player_health(peer_id)
@@ -485,7 +490,10 @@ func get_nearest_virus_player(from_position: Vector2) -> Node2D:
 	for peer_id in _player_nodes.keys():
 		if get_player_role(int(peer_id)) != ROLE_VIRUS:
 			continue
-		var player := _player_nodes.get(peer_id) as Node2D
+		var player_ref: Variant = _player_nodes.get(peer_id)
+		var player: Node2D = null
+		if is_instance_valid(player_ref):
+			player = player_ref as Node2D
 		if not is_instance_valid(player) or player.get("is_dead") == true or player.get("defeated") == true:
 			continue
 		var distance := from_position.distance_to(player.global_position)
@@ -825,7 +833,10 @@ func _update_remote_player_positions(delta: float) -> void:
 		-REMOTE_POSITION_INTERPOLATION_RATE * delta
 	)
 	for peer_id in _remote_position_targets.keys():
-		var remote_player := _player_nodes.get(peer_id) as Node2D
+		var remote_player_ref: Variant = _player_nodes.get(peer_id)
+		var remote_player: Node2D = null
+		if is_instance_valid(remote_player_ref):
+			remote_player = remote_player_ref as Node2D
 		if not is_instance_valid(remote_player):
 			_remote_position_targets.erase(peer_id)
 			continue
@@ -1873,7 +1884,10 @@ func _on_peer_disconnected(peer_id: int) -> void:
 
 
 func _forget_player(peer_id: int) -> void:
-	var player := _player_nodes.get(peer_id) as Node2D
+	var player_ref: Variant = _player_nodes.get(peer_id)
+	var player: Node2D = null
+	if is_instance_valid(player_ref):
+		player = player_ref as Node2D
 	if is_instance_valid(player) and player != _local_player:
 		player.queue_free()
 	for minion in get_tree().get_nodes_in_group("minions"):
@@ -2019,7 +2033,10 @@ func _broadcast_player_position(
 	if sequence <= int(_latest_player_position_sequences.get(peer_id, 0)):
 		return
 
-	var remote_player := _player_nodes.get(peer_id) as Node2D
+	var remote_player_ref: Variant = _player_nodes.get(peer_id)
+	var remote_player: Node2D = null
+	if is_instance_valid(remote_player_ref):
+		remote_player = remote_player_ref as Node2D
 
 	if not is_instance_valid(remote_player):
 		return
@@ -2086,7 +2103,10 @@ func _handle_minion_command_request(peer_id: int, command: String) -> bool:
 	):
 		return false
 
-	var player := _player_nodes.get(peer_id) as Node2D
+	var player_ref: Variant = _player_nodes.get(peer_id)
+	var player: Node2D = null
+	if is_instance_valid(player_ref):
+		player = player_ref as Node2D
 	if (
 		not is_instance_valid(player)
 		or player.get("is_dead") == true
@@ -2198,7 +2218,10 @@ func _handle_player_interaction(peer_id: int) -> void:
 		or get_player_role(peer_id) != ROLE_VIRUS
 	):
 		return
-	var player := _player_nodes.get(peer_id) as Node2D
+	var player_ref: Variant = _player_nodes.get(peer_id)
+	var player: Node2D = null
+	if is_instance_valid(player_ref):
+		player = player_ref as Node2D
 	if not is_instance_valid(player) or player.get("is_dead") == true:
 		return
 	if player.has_method("perform_authoritative_interaction"):
@@ -2549,7 +2572,10 @@ func _handle_player_alert_request(peer_id: int) -> void:
 		or get_player_role(peer_id) != ROLE_DENDRITIC
 	):
 		return
-	var player := _player_nodes.get(peer_id) as Node2D
+	var player_ref: Variant = _player_nodes.get(peer_id)
+	var player: Node2D = null
+	if is_instance_valid(player_ref):
+		player = player_ref as Node2D
 	if not is_instance_valid(player) or not player.has_method("activate_player_alert"):
 		return
 	player.activate_player_alert()
@@ -2557,7 +2583,10 @@ func _handle_player_alert_request(peer_id: int) -> void:
 
 @rpc("authority", "call_local", "reliable")
 func _broadcast_player_alert(peer_id: int, cooldown: float) -> void:
-	var player := _player_nodes.get(peer_id) as Node2D
+	var player_ref: Variant = _player_nodes.get(peer_id)
+	var player: Node2D = null
+	if is_instance_valid(player_ref):
+		player = player_ref as Node2D
 	if is_instance_valid(player) and player.has_method("apply_network_alert"):
 		player.apply_network_alert(cooldown)
 
@@ -2590,7 +2619,10 @@ func _broadcast_player_health(peer_id: int, health: int, max_health: int, defeat
 		"max_health": maxi(max_health, 1),
 		"defeated": defeated,
 	}
-	var player := _player_nodes.get(peer_id) as Node2D
+	var player_ref: Variant = _player_nodes.get(peer_id)
+	var player: Node2D = null
+	if is_instance_valid(player_ref):
+		player = player_ref as Node2D
 	if is_instance_valid(player) and player.has_method("set_network_health_state"):
 		player.set_network_health_state(
 			maxi(health, 0),
