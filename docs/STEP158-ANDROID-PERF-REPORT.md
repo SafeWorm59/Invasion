@@ -70,3 +70,13 @@ Implemented the bounded minimap optimization after the initial profile. `scenes/
 - A later automated input happened after the stable samples and the next screenshot showed Game Over. Its surrounding postmortem/idle windows are excluded from performance claims. This physical run therefore does not validate post-change sustained combat or Level 3 completion.
 - `git diff --check` passed after the source change. No commit/push yet. The prior user modifications remain unstaged and untouched.
 - **Next:** investigate macrophage physics/draw and cytokine rendering using the captured combat scope, clarify the two-per-launch dendritic-cache activation messages versus five planned cells, then repeat active-combat BASE measurements and Level 3 acceptance checks.
+
+## Macrophage follow-up and cache experiment
+
+The retained minimap optimization and its regression were committed to `Sertin` as `8ca1e58b2f249a399bdeb21b0618f4af0eaf2f26` and pushed to `origin/Sertin`. The pre-existing working-tree edits and experiment files remain unstaged.
+
+Additional diagnostic scopes isolated the macrophage physics time. In a stationary Level 3 window with 27 immune cells, zero minions and no particles, macrophage physics accumulated 1,093.9 ms over 5 seconds; membrane outline regeneration accounted for 979.8 ms (933 µs/call, p95 1,010 µs). Restraint scanning was 2.7 ms total, target acquisition 23.7 ms, and move-and-slide 35.6 ms. This identifies membrane regeneration as the dominant measured macrophage physics callback.
+
+A cached angular/trigonometric basis experiment preserved the 36-point outline fixture and passed the then-current full suite (28/28), but the same device did not show a performance gain. On-device membrane scope measured about 962–965 µs/call versus 933 µs/call before; overall sample FPS varied 25.9–53.1. The experiment was removed from the working source because it did not improve the measured cost. A fresh APK was exported and installed (`builds/validation/Invasion-20261209-optimized-membrane.apk`, 36,181,494 bytes), but its sample does not establish a combat result. The captured excerpt is `builds/validation/Invasion-20261209-optimized-membrane-logcat-sample.txt`.
+
+The diagnostic-only macrophage subscopes remain in the working tree with `tests/macrophage_profiler_test.gd`; this is useful attribution, not a gameplay optimization. The failed cache hypothesis is not included in the accepted changes. The 8.6 FPS active-combat result remains the best controlled combat evidence, so the ≥30 FPS combat target remains unmet. Level 3 completion and the broader platform/level acceptance checks remain outstanding.
