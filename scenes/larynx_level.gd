@@ -141,6 +141,17 @@ func _spawn_dendritic_cells() -> void:
 			var dendritic := DENDRITIC_SCENE.instantiate() as Node2D
 			dendritic.global_position = spawn_pos
 			add_child(dendritic)
+			if OS.get_name() == "Android" and OS.has_feature("debug"):
+				print(
+					"LARYNX_DENDRITIC_CACHE instance=%d cached=%s radius=%.1f dendrites=%d player=%s"
+					% [
+						dendritic.get_instance_id(),
+						str(bool(dendritic.get("_cached_sprite_enabled"))),
+						float(dendritic.get("body_radius")),
+						int(dendritic.get("dendrite_count")),
+						str(bool(dendritic.get("player_controlled"))),
+					]
+				)
 
 			# Generate chamber-wide strategic patrol waypoints
 			var c_center := MAP.chamber_center(chamber)

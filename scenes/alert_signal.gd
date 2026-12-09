@@ -63,7 +63,7 @@ func _draw() -> void:
 			local_b,
 			Color(COLOR_GLOW.r, COLOR_GLOW.g, COLOR_GLOW.b, 0.35 * a),
 			4.0 * a,
-			true
+			not OS.has_feature("mobile")
 		)
 
 	# Pulsing glow + bright core.

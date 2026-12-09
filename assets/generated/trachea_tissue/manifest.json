@@ -1,0 +1,98 @@
+{
+	"pixel_scale": 0.5,
+	"resolution_height": 4428,
+	"resolution_width": 1825,
+	"tiles": [
+		{
+			"file": "tile_00_00.png",
+			"height": 2047.76879882813,
+			"pixel_height": 1024,
+			"pixel_width": 1024,
+			"width": 2048.0,
+			"x": -1825.0,
+			"y": -4350.0
+		},
+		{
+			"file": "tile_01_00.png",
+			"height": 2047.76879882813,
+			"pixel_height": 1024,
+			"pixel_width": 801,
+			"width": 1602.0,
+			"x": 223.0,
+			"y": -4350.0
+		},
+		{
+			"file": "tile_00_01.png",
+			"height": 2047.76879882813,
+			"pixel_height": 1024,
+			"pixel_width": 1024,
+			"width": 2048.0,
+			"x": -1825.0,
+			"y": -2302.23120117188
+		},
+		{
+			"file": "tile_01_01.png",
+			"height": 2047.76879882813,
+			"pixel_height": 1024,
+			"pixel_width": 801,
+			"width": 1602.0,
+			"x": 223.0,
+			"y": -2302.23120117188
+		},
+		{
+			"file": "tile_00_02.png",
+			"height": 2047.76879882813,
+			"pixel_height": 1024,
+			"pixel_width": 1024,
+			"width": 2048.0,
+			"x": -1825.0,
+			"y": -254.46240234375
+		},
+		{
+			"file": "tile_01_02.png",
+			"height": 2047.76879882813,
+			"pixel_height": 1024,
+			"pixel_width": 801,
+			"width": 1602.0,
+			"x": 223.0,
+			"y": -254.46240234375
+		},
+		{
+			"file": "tile_00_03.png",
+			"height": 2047.76879882813,
+			"pixel_height": 1024,
+			"pixel_width": 1024,
+			"width": 2048.0,
+			"x": -1825.0,
+			"y": 1793.306640625
+		},
+		{
+			"file": "tile_01_03.png",
+			"height": 2047.76879882813,
+			"pixel_height": 1024,
+			"pixel_width": 801,
+			"width": 1602.0,
+			"x": 223.0,
+			"y": 1793.306640625
+		},
+		{
+			"file": "tile_00_04.png",
+			"height": 663.925048828125,
+			"pixel_height": 332,
+			"pixel_width": 1024,
+			"width": 2048.0,
+			"x": -1825.0,
+			"y": 3841.0751953125
+		},
+		{
+			"file": "tile_01_04.png",
+			"height": 663.925048828125,
+			"pixel_height": 332,
+			"pixel_width": 801,
+			"width": 1602.0,
+			"x": 223.0,
+			"y": 3841.0751953125
+		}
+	],
+	"version": 1
+}

@@ -14,6 +14,9 @@ const MODE_NAMES := [
 	"ORIGINAL LINING",
 	"PERF BASELINE",
 	"TISSUE OFF",
+	"DENDRITIC OFF",
+	"MACROPHAGE OFF",
+	"NEUTROPHIL OFF",
 ]
 
 var _mode: int = 0
@@ -64,6 +67,11 @@ func _exit_tree() -> void:
 	_restore_mode()
 	if is_instance_valid(get_viewport()) and get_viewport().size_changed.is_connected(_position_button):
 		get_viewport().size_changed.disconnect(_position_button)
+
+
+func _process(_delta: float) -> void:
+	if _mode == 6:
+		_hide_particles_in_scene(get_tree().current_scene)
 
 
 func set_diagnostic_mode(mode: int) -> void:
@@ -153,14 +161,7 @@ func _apply_mode(mode: int) -> void:
 		5:
 			_set_hud_visibility(false)
 		6:
-			_set_matching_visibility(scene, func(node: Node) -> bool:
-				return (
-					node.name.to_lower().contains("particle")
-					or node is GPUParticles2D
-					or node is CPUParticles2D
-				)
-			)
-			_set_group_visibility("cytokine_particles", false)
+			_hide_particles_in_scene(scene)
 		7:
 			if _hud.has_method("set_performance_diagnostics_ui_visible"):
 				_hud.call("set_performance_diagnostics_ui_visible", false)
@@ -183,6 +184,26 @@ func _apply_mode(mode: int) -> void:
 				print("ANDROID_TISSUE_ISOLATION matched=1")
 			else:
 				print("ANDROID_TISSUE_ISOLATION matched=0")
+
+
+		11:
+			_set_group_visibility("dendritic_cells", false)
+		12:
+			_set_group_visibility("macrophages", false)
+		13:
+			_set_group_visibility("neutrophils", false)
+
+func _hide_particles_in_scene(scene: Node) -> void:
+	if not is_instance_valid(scene):
+		return
+	_set_matching_visibility(scene, func(node: Node) -> bool:
+		return (
+			node.name.to_lower().contains("particle")
+			or node is GPUParticles2D
+			or node is CPUParticles2D
+		)
+	)
+	_set_group_visibility("cytokine_particles", false)
 
 
 func _open_performance_baseline(scene: Node) -> void:

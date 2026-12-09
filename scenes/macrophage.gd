@@ -1,5 +1,7 @@
 extends CharacterBody2D
 
+@onready var _combat_perf_probe: Node = get_node_or_null("/root/PerformanceProbe")
+
 signal defeated_signal
 
 enum State {
@@ -102,6 +104,7 @@ var _cached_inner_outline: PackedVector2Array = PackedVector2Array()
 var _cached_rim_outline: PackedVector2Array = PackedVector2Array()
 var _derived_outline_dirty: bool = true
 var _membrane_update_timer: float = 0.0
+var _membrane_was_on_screen: bool = true
 
 # Engulfment state.
 var engulf_active: bool = false
@@ -142,11 +145,21 @@ func _ready() -> void:
 	patrol_origin = global_position
 	choose_next_patrol_target()
 	_cached_outline = _membrane_outline(1.0)
+	_membrane_was_on_screen = _is_membrane_visible_on_screen()
 	_derived_outline_dirty = true
 	queue_redraw()
 
 
 func _physics_process(delta: float) -> void:
+	if is_instance_valid(_combat_perf_probe) and bool(_combat_perf_probe.get("enabled")):
+		var started := int(_combat_perf_probe.call("begin_sample", &"macrophage_physics"))
+		_physics_process_profiled_impl(delta)
+		_combat_perf_probe.call("end_sample", &"macrophage_physics", started)
+		return
+	_physics_process_profiled_impl(delta)
+
+
+func _physics_process_profiled_impl(delta: float) -> void:
 	if (
 		MultiplayerSession.is_session_active
 		and not MultiplayerSession.is_host
@@ -156,10 +169,24 @@ func _physics_process(delta: float) -> void:
 		return
 
 	_membrane_time += delta
+	var membrane_on_screen := _is_membrane_visible_on_screen()
+	var entered_screen := membrane_on_screen and not _membrane_was_on_screen
+	_membrane_was_on_screen = membrane_on_screen
 	_membrane_update_timer -= delta
-	if _membrane_update_timer <= 0.0 or attack_active or engulf_active:
-		_membrane_update_timer = 0.033
+	if (
+		_membrane_update_timer <= 0.0
+		or entered_screen
+		or (membrane_on_screen and (attack_active or engulf_active))
+	):
+		_membrane_update_timer = _membrane_refresh_interval(membrane_on_screen)
+		var membrane_started := -1
+		if is_instance_valid(_combat_perf_probe) and bool(_combat_perf_probe.get("enabled")):
+			membrane_started = int(
+				_combat_perf_probe.call("begin_sample", &"macrophage_membrane_update")
+			)
 		_cached_outline = _membrane_outline(1.0)
+		if membrane_started >= 0:
+			_combat_perf_probe.call("end_sample", &"macrophage_membrane_update", membrane_started)
 		_derived_outline_dirty = true
 		queue_redraw()
 
@@ -202,7 +229,7 @@ func _physics_process(delta: float) -> void:
 			engulf_timer = 0.0
 			engulf_point = Vector2.ZERO
 			velocity = Vector2.ZERO
-			move_and_slide()
+			_move_and_slide_profiled()
 			queue_redraw()
 			return
 		attack_timer += delta
@@ -212,7 +239,7 @@ func _physics_process(delta: float) -> void:
 			attack_active = false
 			perform_attack()
 
-		move_and_slide()
+		_move_and_slide_profiled()
 		queue_redraw()
 		return
 
@@ -227,7 +254,7 @@ func _physics_process(delta: float) -> void:
 			engulf_active = false
 			engulf_timer = 0.0
 
-		move_and_slide()
+		_move_and_slide_profiled()
 		queue_redraw()
 		return
 
@@ -249,7 +276,7 @@ func _physics_process(delta: float) -> void:
 			if distance <= attack_range and cooldown_timer <= 0.0:
 				start_attack(attack_cooldown)
 				velocity = Vector2.ZERO
-				move_and_slide()
+				_move_and_slide_profiled()
 				queue_redraw()
 				return
 			var direction: Vector2 = global_position.direction_to(
@@ -310,7 +337,16 @@ func _physics_process(delta: float) -> void:
 				)
 				velocity = direction * patrol_speed
 
-	move_and_slide()
+	_move_and_slide_profiled()
+
+
+func _move_and_slide_profiled() -> bool:
+	if is_instance_valid(_combat_perf_probe) and bool(_combat_perf_probe.get("enabled")):
+		var started := int(_combat_perf_probe.call("begin_sample", &"macrophage_move_and_slide"))
+		var collision := move_and_slide()
+		_combat_perf_probe.call("end_sample", &"macrophage_move_and_slide", started)
+		return collision
+	return move_and_slide()
 
 
 func choose_next_patrol_target() -> void:
@@ -329,6 +365,15 @@ func choose_next_patrol_target() -> void:
 
 
 func update_restraint() -> void:
+	if is_instance_valid(_combat_perf_probe) and bool(_combat_perf_probe.get("enabled")):
+		var started := int(_combat_perf_probe.call("begin_sample", &"macrophage_restraint_scan"))
+		_update_restraint_profiled_impl()
+		_combat_perf_probe.call("end_sample", &"macrophage_restraint_scan", started)
+		return
+	_update_restraint_profiled_impl()
+
+
+func _update_restraint_profiled_impl() -> void:
 	var nearby_minions: int = MINION_RESTRAINT.count_nearby_minions(
 		self, restraint_radius
 	)
@@ -445,6 +490,15 @@ func take_damage(amount: int) -> void:
 
 
 func find_nearest_target() -> Node2D:
+	if is_instance_valid(_combat_perf_probe) and bool(_combat_perf_probe.get("enabled")):
+		var started := int(_combat_perf_probe.call("begin_sample", &"macrophage_target_acquisition"))
+		var result := _find_nearest_target_profiled_impl()
+		_combat_perf_probe.call("end_sample", &"macrophage_target_acquisition", started)
+		return result
+	return _find_nearest_target_profiled_impl()
+
+
+func _find_nearest_target_profiled_impl() -> Node2D:
 	var nearest: Node2D = null
 	var nearest_distance: float = detection_range
 
@@ -703,6 +757,15 @@ func receive_chemical_alert(
 
 
 func _draw() -> void:
+	if is_instance_valid(_combat_perf_probe) and bool(_combat_perf_probe.get("enabled")):
+		var started := int(_combat_perf_probe.call("begin_sample", &"macrophage_draw"))
+		_draw_profiled_impl()
+		_combat_perf_probe.call("end_sample", &"macrophage_draw", started)
+		return
+	_draw_profiled_impl()
+
+
+func _draw_profiled_impl() -> void:
 	if defeated:
 		var progress: float = clampf(death_timer / 0.4, 0.0, 1.0)
 		var collapse: PackedVector2Array = _membrane_outline(1.0 - progress)
@@ -797,6 +860,15 @@ func _membrane_outline(size_scale: float) -> PackedVector2Array:
 		points.append(Vector2(cos(a), sin(a)) * r * size_scale)
 
 	return points
+
+
+func _is_membrane_visible_on_screen() -> bool:
+	var viewport_rect := get_viewport_rect().grow(body_radius + 8.0)
+	return viewport_rect.has_point(get_global_transform_with_canvas().origin)
+
+
+func _membrane_refresh_interval(membrane_on_screen: bool) -> float:
+	return 0.033 if membrane_on_screen else 0.2
 
 
 func _draw_reaching() -> void:

@@ -1,5 +1,16 @@
 extends CharacterBody2D
 
+@onready var _combat_perf_probe: Node = get_node_or_null("/root/PerformanceProbe")
+
+const CACHED_SPRITE_FRAME_COUNT := 32
+const CACHED_SPRITE_FPS := 16.0
+const CACHED_SPRITE_DIR := "res://assets/generated/dendritic_sprite"
+
+static var _shared_sprite_frames: Array[Texture2D] = []
+
+var _cached_sprite_enabled: bool = false
+
+
 signal defeated_signal
 
 ## Dendritic cell - Level 3 immune sentinel.
@@ -122,6 +133,7 @@ func _ready() -> void:
 
 	add_to_group("immune_cells")
 	add_to_group("dendritic_cells")
+	_initialize_cached_sprite()
 	health = max_health
 	player = MultiplayerSession.get_nearest_virus_player(global_position)
 
@@ -191,6 +203,15 @@ func choose_next_patrol_target() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if is_instance_valid(_combat_perf_probe) and bool(_combat_perf_probe.get("enabled")):
+		var started := int(_combat_perf_probe.call("begin_sample", &"dendritic_physics"))
+		_physics_process_profiled_impl(delta)
+		_combat_perf_probe.call("end_sample", &"dendritic_physics", started)
+		return
+	_physics_process_profiled_impl(delta)
+
+
+func _physics_process_profiled_impl(delta: float) -> void:
 	if player_controlled:
 		_physics_process_player(delta)
 		return
@@ -573,6 +594,30 @@ func is_alerting() -> bool:
 
 
 func _draw() -> void:
+	if is_instance_valid(_combat_perf_probe) and bool(_combat_perf_probe.get("enabled")):
+		var started := int(_combat_perf_probe.call("begin_sample", &"dendritic_draw"))
+		_draw_profiled_impl()
+		_combat_perf_probe.call("end_sample", &"dendritic_draw", started)
+		return
+	_draw_profiled_impl()
+
+
+func _draw_profiled_impl() -> void:
+	if _cached_sprite_enabled and not defeated:
+		var frame_index := int(_time * CACHED_SPRITE_FPS) % CACHED_SPRITE_FRAME_COUNT
+		var texture := _shared_sprite_frames[frame_index]
+		var visual_scale := body_radius / 30.0
+		var dimensions := Vector2(texture.get_size()) * visual_scale
+		draw_texture_rect(
+			texture,
+			Rect2(-dimensions * 0.5, dimensions),
+			false
+		)
+		if alert_active or _flash_timer > 0.0:
+			_draw_alarm()
+		_draw_health_bar()
+		return
+
 	if defeated:
 		var t: float = clampf(death_timer / 0.4, 0.0, 1.0)
 		_draw_body(1.0 - t)
@@ -680,3 +725,34 @@ func _draw_health_bar() -> void:
 		col = Color("#ff6b3a")
 	draw_rect(Rect2(pos, Vector2(w * ratio, h)), col)
 	draw_rect(Rect2(pos, Vector2(w, h)), Color("#f0e8d0"), false, 1.0)
+
+
+func _initialize_cached_sprite() -> void:
+	if OS.get_name() != "Android" or player_controlled:
+		return
+
+	if dendrite_count != 7 or not is_equal_approx(body_radius, 30.0):
+		return
+
+	if _shared_sprite_frames.size() != CACHED_SPRITE_FRAME_COUNT:
+		var loaded: Array[Texture2D] = []
+
+		for i in range(CACHED_SPRITE_FRAME_COUNT):
+			var path := CACHED_SPRITE_DIR.path_join("frame_%03d.png" % i)
+
+			if not ResourceLoader.exists(path):
+				push_warning("Dendritic sprite missing: " + path)
+				return
+
+			var texture := load(path) as Texture2D
+
+			if texture == null:
+				push_warning("Dendritic sprite load failed: " + path)
+				return
+
+			loaded.append(texture)
+
+		_shared_sprite_frames = loaded
+
+	_cached_sprite_enabled = true
+	print("DENDRITIC_SPRITE_RENDERER=CACHED frames=", _shared_sprite_frames.size())

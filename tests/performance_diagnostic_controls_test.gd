@@ -117,8 +117,16 @@ func _run() -> void:
 	_expect(not particles.visible, "Particle diagnostic did not hide ambient particles.")
 	_expect(not particle_group_item.visible, "Particle diagnostic did not hide grouped particles.")
 	_expect(lining.visible and immune.visible, "Particle mode changed another variable.")
+	var late_particle := Node2D.new()
+	late_particle.name = "NewlySpawnedCytokineParticle"
+	world.add_child(late_particle)
+	await process_frame
+	_expect(not late_particle.visible, "Particle diagnostic left a newly spawned particle visible.")
 	controller.call("set_diagnostic_mode", 0)
-	_expect(particles.visible and particle_group_item.visible, "Returning to baseline did not restore particles.")
+	_expect(
+		particles.visible and particle_group_item.visible and late_particle.visible,
+		"Returning to baseline did not restore existing and newly spawned particles."
+	)
 
 	var window := root as Window
 	var native_content_size: Vector2i = window.content_scale_size

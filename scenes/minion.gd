@@ -1,6 +1,8 @@
 
 extends CharacterBody2D
 
+@onready var _combat_perf_probe: Node = get_node_or_null("/root/PerformanceProbe")
+
 enum CommandMode {
 	FOLLOW,
 	CAPTURE,
@@ -445,6 +447,15 @@ func find_nearest_enemy(origin: Vector2, max_distance: float = INF) -> Node2D:
 
 
 func _physics_process(delta: float) -> void:
+	if is_instance_valid(_combat_perf_probe) and bool(_combat_perf_probe.get("enabled")):
+		var started := int(_combat_perf_probe.call("begin_sample", &"minion_physics"))
+		_physics_process_profiled_impl(delta)
+		_combat_perf_probe.call("end_sample", &"minion_physics", started)
+		return
+	_physics_process_profiled_impl(delta)
+
+
+func _physics_process_profiled_impl(delta: float) -> void:
 	if MultiplayerSession.is_session_active:
 		if (
 			not MultiplayerSession.is_host
@@ -1400,6 +1411,15 @@ func update_engulf_animation(delta: float) -> void:
 
 
 func _draw() -> void:
+	if is_instance_valid(_combat_perf_probe) and bool(_combat_perf_probe.get("enabled")):
+		var started := int(_combat_perf_probe.call("begin_sample", &"minion_draw"))
+		_draw_profiled_impl()
+		_combat_perf_probe.call("end_sample", &"minion_draw", started)
+		return
+	_draw_profiled_impl()
+
+
+func _draw_profiled_impl() -> void:
 	if being_engulfed:
 		var progress: float = clampf(
 			engulf_timer / engulf_animation_duration,

@@ -1,6 +1,10 @@
 
 extends Node2D
 
+@onready var _combat_perf_probe: Node = get_node_or_null("/root/PerformanceProbe")
+
+var _cached_wall_query := PhysicsRayQueryParameters2D.new()
+
 @export var particle_speed: float = 78.0
 @export var particle_lifetime: float = 12.0
 @export var detection_radius: float = 42.0
@@ -140,6 +144,15 @@ func find_nearest_immune_cell() -> Node2D:
 
 
 func _physics_process(delta: float) -> void:
+	if is_instance_valid(_combat_perf_probe) and bool(_combat_perf_probe.get("enabled")):
+		var started := int(_combat_perf_probe.call("begin_sample", &"cytokine_physics"))
+		_physics_process_profiled_impl(delta)
+		_combat_perf_probe.call("end_sample", &"cytokine_physics", started)
+		return
+	_physics_process_profiled_impl(delta)
+
+
+func _physics_process_profiled_impl(delta: float) -> void:
 	remaining_lifetime -= delta
 
 	if remaining_lifetime <= 0.0:
@@ -258,6 +271,15 @@ func _is_valid_immune_target(candidate: Node2D) -> bool:
 
 
 func move_with_wall_bouncing(delta: float) -> void:
+	if is_instance_valid(_combat_perf_probe) and bool(_combat_perf_probe.get("enabled")):
+		var started := int(_combat_perf_probe.call("begin_sample", &"cytokine_wall_query"))
+		move_with_wall_bouncing_profiled_impl(delta)
+		_combat_perf_probe.call("end_sample", &"cytokine_wall_query", started)
+		return
+	move_with_wall_bouncing_profiled_impl(delta)
+
+
+func move_with_wall_bouncing_profiled_impl(delta: float) -> void:
 	var remaining_motion: Vector2 = (
 		travel_direction * personal_speed * delta
 	)
@@ -268,10 +290,9 @@ func move_with_wall_bouncing(delta: float) -> void:
 		if remaining_motion.length_squared() < 0.01:
 			break
 
-		var query := PhysicsRayQueryParameters2D.create(
-			global_position,
-			global_position + remaining_motion
-		)
+		var query := _cached_wall_query
+		query.from = global_position
+		query.to = global_position + remaining_motion
 
 		query.collision_mask = wall_collision_mask
 		query.collide_with_bodies = true
@@ -327,6 +348,15 @@ func update_trail(delta: float) -> void:
 
 
 func check_immune_cell_detection() -> void:
+	if is_instance_valid(_combat_perf_probe) and bool(_combat_perf_probe.get("enabled")):
+		var started := int(_combat_perf_probe.call("begin_sample", &"cytokine_detection"))
+		check_immune_cell_detection_profiled_impl()
+		_combat_perf_probe.call("end_sample", &"cytokine_detection", started)
+		return
+	check_immune_cell_detection_profiled_impl()
+
+
+func check_immune_cell_detection_profiled_impl() -> void:
 	for node in get_tree().get_nodes_in_group("immune_cells"):
 		if not is_instance_valid(node) or not node is Node2D:
 			continue
@@ -336,11 +366,9 @@ func check_immune_cell_detection() -> void:
 
 		var immune_cell := node as Node2D
 
-		var distance: float = global_position.distance_to(
-			immune_cell.global_position
-		)
+		var distance_squared := global_position.distance_squared_to(immune_cell.global_position)
 
-		if distance > detection_radius:
+		if distance_squared > detection_radius * detection_radius:
 			continue
 
 		if immune_cell.has_method("receive_chemical_alert"):
@@ -356,7 +384,7 @@ func check_immune_cell_detection() -> void:
 
 			GameManager.log_gameplay(
 				"Chemical particle alerted an immune cell! Distance: %.1f",
-				[distance]
+				[sqrt(distance_squared)]
 			)
 
 			queue_free()
@@ -364,6 +392,15 @@ func check_immune_cell_detection() -> void:
 
 
 func _draw() -> void:
+	if is_instance_valid(_combat_perf_probe) and bool(_combat_perf_probe.get("enabled")):
+		var started := int(_combat_perf_probe.call("begin_sample", &"cytokine_draw"))
+		_draw_profiled_impl()
+		_combat_perf_probe.call("end_sample", &"cytokine_draw", started)
+		return
+	_draw_profiled_impl()
+
+
+func _draw_profiled_impl() -> void:
 	for i in range(1, trail_points.size()):
 		var start_point: Vector2 = to_local(trail_points[i - 1])
 		var end_point: Vector2 = to_local(trail_points[i])
