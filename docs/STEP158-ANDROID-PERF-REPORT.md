@@ -1,0 +1,72 @@
+# Step 158 — Level 3 Android Profiler
+
+**Run date:** 2026-12-09 (Asia/Manila)
+**Device:** Huawei MGA-LX9, Android 10, 720×1600/60 Hz; Mali-G51 GLES 3.2
+**Branch/HEAD:** `Sertin`, `912c077` (`Optimize Level 2 Pharynx rendering with baked tissue textures`)
+**Working tree:** pre-existing edits in `export_presets.cfg`, gameplay scripts, generated Level 2/3 assets, bake scripts, and a pharynx cache test. No source files were changed during this profiler checkpoint; all edits were preserved.
+
+## Build and installation
+
+- APK: `builds/validation/Invasion-20261209-222023-step158-profiler.apk`
+- Export: Godot `4.7.stable.official.5b4e0cb0f`, Android debug export succeeded at 2026-12-09 22:20:23 local time.
+- Size: 36,173,127 bytes
+- SHA-256: `831165DD8B2F6767147DD4A09C2D821ACF2265AEEFB57AE5A1BF53B361E89EED`
+- Install: `adb install --no-incremental -r` succeeded. App launched; no app crash observed.
+- Working-tree APK is ignored and was not staged or committed.
+
+## Physical Level 3 evidence
+
+Screenshots are genuine device captures in `builds/validation/` with the APK timestamp prefix. They show the main menu, all five level cards, the Level 3 Larynx HUD and controls, the PERF menu at BASE, movement/HUD state, and active capture combat. Full diagnostic logcat snapshots are saved as `*-logcat.txt`; curated samples are in `Invasion-20261209-222023-sample-extract.txt`.
+
+PERF was on and diagnostic mode remained **BASE**. Sampling windows are five seconds. “Stationary” means the player stayed at its spawn position on screen; “movement input” refers to ADB joystick swipes (world displacement was not independently measured). The first Level 3 session produced stationary windows at 34.0, 48.5, and 39.3 FPS (mean 40.6; lowest window 34.0). Their frame-time p50 ranged 19.0–28.3 ms, p90 26.7–33.3 ms, p99 37.6–41.7 ms. Draw-call average ranged 336–358, with peak 365. Counts were 27 immune cells, zero minions, and 0–24 particles.
+
+Movement-input windows ranged 29.2–53.6 FPS; the lowest window had p50/p90/p99 33.3/40.5/50.6 ms. This was not a controlled comparison because entity and particle counts changed during play.
+
+After restarting and issuing Capture, live combat windows measured 37.6, 12.7, and 8.6 FPS. The lowest was **active gameplay**, not a pause or game-over screen: the screenshot shows 100/100 virus health, 27 immune cells, 72 particles, and the Level 3 objective HUD. That window recorded p50/p90/p99 of **119.9/140.1/144.8 ms**, process/physics monitor 24.08/34.44 ms, and 364 average / 367 peak draw calls. Entity counts were one minion in the preceding two windows and zero in this last window. Combat acceptance (≥30 FPS sustained) **failed**.
+
+## Instrumentation findings
+
+In the 5.14-second low-FPS active-combat window:
+
+| Subsystem | Calls | Accumulated time | Mean per call | p95 per call |
+|---|---:|---:|---:|---:|
+| macrophage physics | 2,156 | 1,044.1 ms | 484 µs | 1,017 µs |
+| macrophage draw | 1,078 | 588.2 ms | 546 µs | 836 µs |
+| minion physics | 250 | 361.7 ms | 1,447 µs | 1,939 µs |
+| cytokine physics | 17,664 | 531.0 ms | 30 µs | 112 µs |
+| cytokine wall query | 8,832 | 162.4 ms | 18 µs | 21 µs |
+| cytokine draw | 8,880 | 803.3 ms | 90 µs | 150 µs |
+| immune physics | 4,620 | 286.9 ms | 62 µs | 116 µs |
+| immune move-and-slide | 4,620 | 93.6 ms | 20 µs | 65 µs |
+| target acquisition | 4,620 | 72.5 ms | 16 µs | 32 µs |
+| dendritic physics / draw | 1,540 / 866 | 139.9 / 55.7 ms | 91 / 64 µs | 100 / 198 µs |
+| minimap draw | 29 | 168.0 ms | 5,792 µs | 7,374 µs |
+| host-cell draw | 44 | 17.1 ms | 388 µs | 607 µs |
+
+The biggest measured script costs in this combat window are macrophage physics and drawing, cytokine drawing, minion physics, and static-plus-dynamic minimap drawing. These are overlapping callback wall times, not frame costs or GPU timings. The high cytokine call counts coincide with the 72-particle window. Repeated minimap drawing spends about 5.8 ms per draw at p50-like mean, and terrain polygons/outlines are resubmitted alongside moving markers. This supports the requested retained static-terrain layer as a focused next optimization; it does not establish that it alone will meet the combat FPS target. Macrophage behavior/drawing is the other primary investigation target.
+
+Two `DENDRITIC_SPRITE_RENDERER=CACHED frames=32` messages were observed in each Level 3 launch, while five dendritic cells are planned by `larynx_level.gd`. The instrumentation shows five dendritic physics callbacks per physics tick, but does not identify which instances use cached drawing. The activation-count discrepancy remains unresolved and needs per-instance cache evidence.
+
+No `minion_draw` sample appeared in the low-FPS window (only 18 calls); no reliable attribution can be made from that sample. No successful Level 3 completion/exit test was performed in this physical run. A Messenger bubble briefly covered controls and invalidated one input attempt; the affected interval was excluded from clean movement/combat interpretation. A later screenshot confirms active gameplay and was not obscured.
+
+## Checkpoint status
+
+- Godot editor headless import completed. It printed an orphan `StringName` shutdown diagnostic; no GDScript compile failure was reported in the import output.
+- Android debug export, install, main-menu launch, Level 3 selection, diagnostics BASE mode, and physical combat capture succeeded.
+- `git diff --check` passed. No regression test suite was run in this profiler-only checkpoint; the previous checkpoint reported its focused tests passing, as recorded in `IMPLEMENTATION_CHECKPOINT.md`.
+- No gameplay optimization, commit, or push was made. `Sertin` remains at `912c077`; all pre-existing local modifications remain untouched.
+- **Next executable task:** add a regression around the minimap’s static terrain layer, then retain its terrain/background in a child CanvasItem while the parent redraws only dynamic markers and legend. Verify on the same phone with equivalent Level 3 conditions. Follow with macrophage costs and per-instance dendritic-cache diagnostics.
+- Broader levels 3–5, levels 1–2 revalidation, multiplayer/device matrix, Windows/Web, and repository-wide requirement audit remain outstanding; this report does not mark those requirements complete.
+
+## Retained-terrain follow-up
+
+Implemented the bounded minimap optimization after the initial profile. `scenes/minimap_terrain_layer.gd` now retains panel/map backgrounds and static terrain fills/outlines; the existing minimap redraws dynamic markers, hints, and legend. The child follows the minimap rect and rebuilds mapped terrain only when provider geometry or layout size changes.
+
+- The new `MINIMAP_STATIC_TERRAIN_TEST` was observed failing before the child existed, then passed after implementation. It validates the provider polygon mapping, retained polygon/edge arrays, stable child identity, and no duplicate layer after entity changes.
+- Headless Godot editor import passed. Full sequential regression suite passed: **26 passed, 0 failed**, including `minimap_static_terrain_test.gd`, the multiplayer arena objective test, all navigation/combat tests, and `minion_wall_probe.gd`. Log: `builds/validation/Invasion-20261209-task158-regression.log`.
+- New APK: `builds/validation/Invasion-20261209-224421-level3-minimap-retained.apk`, 36,177,398 bytes, SHA-256 `129EE8A7C05070DF005DC07BD31B8249E02CF4AF771058A62CD4D36EFCDBBB1C`. Export and `adb install --no-incremental -r` succeeded. It launched through the main menu and Level 3 without Godot script errors. Screenshot `Invasion-20261209-224421-level3.png` shows terrain, all marker layers, legend, HUD and touch controls intact.
+- With PERF enabled at BASE and 27 immune cells / zero minions / 24 particles, three post-change live windows measured 54.2, 39.3, and 39.3 FPS; p50/p90/p99 were 16.7/25.0/33.3, 24.1/31.0/44.8, and 25.0/28.7/52.0 ms. Draw-call averages were 333, 354, and 384. These are active-gameplay samples; no game-over windows are included.
+- In those windows minimap draw cost was 73.2, 71.7, and 69.3 ms accumulated over about five seconds (1.98, 1.99, 1.92 ms/call; 36–37 calls). Earlier pre-change samples were 189.6, 198.4, and 198.6 ms over five seconds (about 5.27–5.37 ms/call; 36–37 calls). The per-call mean fell about 64% under these similar, but not perfectly matched, workloads. Macrophage physics remained about 966–1,010 ms accumulated per five-second window and macrophage draw about 488–505 ms where sampled. Overall FPS did not show a comparable stable improvement, so this change is accepted only as a minimap-rendering improvement, not a Level 3 combat fix.
+- A later automated input happened after the stable samples and the next screenshot showed Game Over. Its surrounding postmortem/idle windows are excluded from performance claims. This physical run therefore does not validate post-change sustained combat or Level 3 completion.
+- `git diff --check` passed after the source change. No commit/push yet. The prior user modifications remain unstaged and untouched.
+- **Next:** investigate macrophage physics/draw and cytokine rendering using the captured combat scope, clarify the two-per-launch dendritic-cache activation messages versus five planned cells, then repeat active-combat BASE measurements and Level 3 acceptance checks.

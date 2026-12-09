@@ -1,6 +1,7 @@
 extends Control
 
 @onready var _perf_probe: Node = get_node_or_null("/root/PerformanceProbe")
+const TERRAIN_LAYER_SCRIPT = preload("res://scenes/minimap_terrain_layer.gd")
 
 # Reusable level minimap, shown fixed in the top-right corner of the HUD.
 #
@@ -43,9 +44,8 @@ var _provider: Node = null
 var _bounds: Rect2 = Rect2()
 var _outline: Array = []
 var _have_map: bool = false
-var _cached_mapped_polys: Array[PackedVector2Array] = []
-var _cached_mapped_edges: Array[PackedVector2Array] = []
 var _cached_legend: Array[Dictionary] = []
+var _terrain_layer: Control
 var _redraw_timer: float = 0.0
 var _mobile_mode: bool = OS.has_feature("mobile")
 
@@ -63,7 +63,29 @@ var _entity_scan_timer: float = 0.0
 func _ready() -> void:
 	add_to_group("minimap")
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_terrain_layer = TERRAIN_LAYER_SCRIPT.new() as Control
+	_terrain_layer.name = "StaticTerrainLayer"
+	add_child(_terrain_layer)
+	resized.connect(_on_minimap_resized)
 	apply_safe_area(Rect2(Vector2.ZERO, get_viewport_rect().size), get_viewport_rect().size)
+	_update_static_layer_geometry()
+
+
+func _on_minimap_resized() -> void:
+	_update_static_layer_geometry()
+
+
+func _update_static_layer_geometry() -> void:
+	if not is_instance_valid(_terrain_layer):
+		return
+	if _have_map:
+		_cache_terrain()
+	else:
+		var empty_polygons: Array[PackedVector2Array] = []
+		var empty_edges: Array[PackedVector2Array] = []
+		_terrain_layer.call(
+			"set_terrain_geometry", empty_polygons, empty_edges, _map_rect()
+		)
 
 
 func apply_safe_area(safe_rect: Rect2, viewport_size: Vector2) -> void:
@@ -137,8 +159,8 @@ func _resolve_provider() -> void:
 
 
 func _cache_terrain() -> void:
-	_cached_mapped_polys.clear()
-	_cached_mapped_edges.clear()
+	var mapped_polys: Array[PackedVector2Array] = []
+	var mapped_edges: Array[PackedVector2Array] = []
 	var map_rect := _map_rect()
 	for polygon in _outline:
 		if not (polygon is PackedVector2Array):
@@ -149,10 +171,12 @@ func _cache_terrain() -> void:
 		var mapped := PackedVector2Array()
 		for point in poly:
 			mapped.append(_world_to_map(point, map_rect))
-		_cached_mapped_polys.append(mapped)
+		mapped_polys.append(mapped)
 		var edge := mapped.duplicate()
 		edge.append(mapped[0])
-		_cached_mapped_edges.append(edge)
+		mapped_edges.append(edge)
+	if is_instance_valid(_terrain_layer):
+		_terrain_layer.call("set_terrain_geometry", mapped_polys, mapped_edges, map_rect)
 
 
 func _check_entity_changes() -> bool:
@@ -233,21 +257,12 @@ func _draw() -> void:
 
 
 func _draw_impl() -> void:
-	var panel_rect := Rect2(Vector2.ZERO, size)
-	draw_rect(panel_rect, COLOR_BG, true)
-	draw_rect(panel_rect, COLOR_BORDER, false, 1.0)
-
 	var map_rect := _map_rect()
-	draw_rect(map_rect, Color(0.09, 0.05, 0.09, 0.55), true)
 
 	if not _have_map:
 		_draw_centered_hint(map_rect)
 		_draw_legend()
 		return
-
-	for i in range(_cached_mapped_polys.size()):
-		draw_colored_polygon(_cached_mapped_polys[i], COLOR_TERRAIN)
-		draw_polyline(_cached_mapped_edges[i], COLOR_TERRAIN_EDGE, 1.0, true)
 
 	if is_instance_valid(_provider) and _provider.is_in_group("multiplayer_arena"):
 		_draw_arena_host_markers(map_rect)
