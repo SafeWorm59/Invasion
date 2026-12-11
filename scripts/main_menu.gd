@@ -148,7 +148,7 @@ func _close_modals() -> void:
 
 
 func _on_quit_pressed() -> void:
-	print("INVASION: Quitting game...")
+	print("FLU ATTACK: Quitting game...")
 	get_tree().quit()
 
 

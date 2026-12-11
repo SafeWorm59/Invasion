@@ -385,8 +385,8 @@ func show_level_completion_dialog(level_id: int) -> void:
 		secondary_button_text = "LEAVE TO MAIN MENU"
 		secondary_action = &"leave_to_main_menu"
 	elif level_id == MAX_LEVEL_ID:
-		dialog_title = "CONGRATULATIONS! YOU COMPLETED INVASION!"
-		dialog_message = "You have completed all five levels of INVASION."
+		dialog_title = "CONGRATULATIONS! YOU COMPLETED FLU ATTACK!"
+		dialog_message = "You have completed all five levels of FLU ATTACK."
 		primary_button_text = "REPLAY"
 		primary_action = &"replay"
 	else:

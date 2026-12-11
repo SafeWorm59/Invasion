@@ -52,7 +52,7 @@ theme_override_constants/separation = 14
 layout_mode = 2
 theme_override_colors/font_color = Color(0.95, 0.35, 0.45, 1)
 theme_override_font_sizes/font_size = 18
-text = "INVASION: INSIDE THE HUMAN BODY"
+text = "FLU ATTACK: INSIDE THE HUMAN BODY"
 horizontal_alignment = 1
 
 [node name="GameSubtitle" type="Label" parent="Margin/VBox/Scroll/Content"]
@@ -76,7 +76,7 @@ horizontal_alignment = 1
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_font_sizes/font_size = 15
-text = "Invasion Development Team"
+text = "Flu Attack Development Team"
 horizontal_alignment = 1
 
 [node name="Role2" type="Label" parent="Margin/VBox/Scroll/Content"]
