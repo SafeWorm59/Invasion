@@ -163,6 +163,8 @@ func _register_multiplayer_player() -> void:
 
 func _process(delta: float) -> void:
 	if not player_controlled:
+		if MultiplayerSession.is_session_active and not MultiplayerSession.is_host:
+			process_network_visuals(delta)
 		return
 	_time += delta
 	_flash_timer = maxf(_flash_timer - delta, 0.0)
@@ -756,3 +758,26 @@ func _initialize_cached_sprite() -> void:
 
 	_cached_sprite_enabled = true
 	print("DENDRITIC_SPRITE_RENDERER=CACHED frames=", _shared_sprite_frames.size())
+
+
+func process_network_visuals(delta: float) -> void:
+	if MultiplayerSession.is_global_paused():
+		return
+	if not MultiplayerSession.is_match_ready():
+		return
+	if MultiplayerSession.is_match_finished():
+		return
+
+	_time += delta
+	_flash_timer = maxf(_flash_timer - delta, 0.0)
+
+	if defeated:
+		death_timer = minf(death_timer + delta, 0.4)
+		queue_redraw()
+		return
+
+	_render_accum -= delta
+
+	if _render_accum <= 0.0:
+		_render_accum = 0.033
+		queue_redraw()

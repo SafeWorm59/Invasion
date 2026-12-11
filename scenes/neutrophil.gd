@@ -776,3 +776,32 @@ func _profiled_move_and_slide() -> void:
 		_perf_probe.call("end_sample", &"immune_move_and_slide", started)
 		return
 	move_and_slide()
+
+
+func _process(delta: float) -> void:
+	if not MultiplayerSession.is_session_active:
+		return
+	if MultiplayerSession.is_host:
+		return
+	if MultiplayerSession.is_global_paused():
+		return
+	if not MultiplayerSession.is_match_ready():
+		return
+	if MultiplayerSession.is_match_finished():
+		return
+
+	process_network_visuals(delta)
+
+
+func process_network_visuals(delta: float) -> void:
+	if defeated:
+		death_timer = minf(death_timer + delta, 0.4)
+		queue_redraw()
+		return
+
+	if attack_active:
+		attack_timer = minf(attack_timer + delta, attack_duration)
+		queue_redraw()
+	elif attack_timer > 0.0:
+		attack_timer = 0.0
+		queue_redraw()

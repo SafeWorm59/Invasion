@@ -146,6 +146,7 @@ func _fire_at_player() -> void:
 		)
 		projectile.set("speed", projectile_speed)
 		projectile.call("setup", shot_direction, projectile_damage, self)
+		MultiplayerSession.sync_antibody_visual(projectile, projectile.global_position, shot_direction, projectile_speed)
 	_cooldown = attack_cooldown
 
 
@@ -226,3 +227,27 @@ func _refresh_solo_visual(delta: float) -> void:
 	if _solo_visual_refresh_remaining <= 0.0001:
 		_solo_visual_refresh_remaining = 1.0 / 30.0
 		queue_redraw()
+
+
+func _process(delta: float) -> void:
+	if not MultiplayerSession.is_session_active:
+		return
+	if MultiplayerSession.is_host:
+		return
+	if MultiplayerSession.is_global_paused():
+		return
+	if not MultiplayerSession.is_match_ready():
+		return
+	if MultiplayerSession.is_match_finished():
+		return
+
+	process_network_visuals(delta)
+
+
+func process_network_visuals(delta: float) -> void:
+	_animation_time += delta
+
+	if defeated:
+		_death_timer = minf(_death_timer + delta, 0.4)
+
+	queue_redraw()

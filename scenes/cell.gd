@@ -344,7 +344,7 @@ func _process_impl(delta: float) -> void:
 		and get_tree().current_scene != null
 		and get_tree().current_scene.is_in_group("multiplayer_arena")
 	):
-		_update_replication_countdown()
+		process_network_visuals(delta)
 		return
 	if eliminated:
 		elimination_timer = min(
@@ -573,3 +573,25 @@ func _dissolve_owned_minions() -> void:
 		if owned or linked:
 			if node.has_method("dissolve"):
 				node.dissolve()
+
+
+func process_network_visuals(delta: float) -> void:
+	_update_replication_countdown()
+
+	if eliminated:
+		elimination_timer = minf(elimination_timer + delta, ELIMINATION_DURATION)
+		queue_redraw()
+		return
+
+	if bursting:
+		if fragment_angles.is_empty():
+			prepare_fragments()
+		burst_animation_time = minf(burst_animation_time + delta, BURST_DURATION)
+		queue_redraw()
+		return
+
+	if warning_active:
+		warning_timer = maxf(WARNING_DURATION - replication_remaining, 0.0)
+		queue_redraw()
+	else:
+		warning_timer = 0.0

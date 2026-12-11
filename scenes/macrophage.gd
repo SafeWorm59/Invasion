@@ -1005,3 +1005,47 @@ func release_death_chemical_alert(
 		"Fallen macrophage released %d chemical signaling particles!",
 		[DEATH_CYTOKINE_PARTICLE_COUNT]
 	)
+
+
+func _process(delta: float) -> void:
+	if not MultiplayerSession.is_session_active:
+		return
+	if MultiplayerSession.is_host:
+		return
+	if MultiplayerSession.is_global_paused():
+		return
+	if not MultiplayerSession.is_match_ready():
+		return
+	if MultiplayerSession.is_match_finished():
+		return
+
+	process_network_visuals(delta)
+
+
+func process_network_visuals(delta: float) -> void:
+	if defeated:
+		death_timer = minf(death_timer + delta, 0.4)
+		queue_redraw()
+		return
+
+	if attack_active:
+		attack_timer = minf(attack_timer + delta, attack_duration)
+	else:
+		attack_timer = 0.0
+
+	if engulf_active:
+		engulf_timer = minf(engulf_timer + delta, engulf_duration)
+	else:
+		engulf_timer = 0.0
+
+	_membrane_time += delta
+	var membrane_on_screen := _is_membrane_visible_on_screen()
+	var entered_screen := membrane_on_screen and not _membrane_was_on_screen
+	_membrane_was_on_screen = membrane_on_screen
+	_membrane_update_timer -= delta
+
+	if _membrane_update_timer <= 0.0 or entered_screen:
+		_membrane_update_timer = _membrane_refresh_interval(membrane_on_screen)
+		_cached_outline = _membrane_outline(1.0)
+		_derived_outline_dirty = true
+		queue_redraw()

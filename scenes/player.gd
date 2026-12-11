@@ -581,6 +581,15 @@ func set_network_health_state(current: int, maximum: int, defeated: bool) -> voi
 			network_movement_input = Vector2.ZERO
 			death_timer = 0.0
 			is_team_attacking = false
+			is_transitioning = false
+			scale = Vector2.ONE
+			visible = true
+			death_fragment_angles.clear()
+			death_fragment_distances.clear()
+
+			for i in range(12):
+				death_fragment_angles.append(randf_range(0.0, TAU))
+				death_fragment_distances.append(randf_range(15.0, 40.0))
 	else:
 		is_dead = false
 		death_timer = 0.0
@@ -782,6 +791,9 @@ func apply_network_cell_state(state: Dictionary) -> void:
 		return
 
 	inside_cell = bool(state.get("inside_cell", false))
+	is_team_attacking = bool(state.get("is_team_attacking", false))
+	team_attack_animation_timer = float(state.get("team_attack_animation_timer", 0.0))
+	team_attack_direction = state.get("team_attack_direction", Vector2.RIGHT)
 	is_transitioning = bool(state.get("is_transitioning", false))
 	transition_type = String(state.get("transition_type", ""))
 	visible = bool(state.get("visible", true))

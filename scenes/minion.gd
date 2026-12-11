@@ -1581,3 +1581,54 @@ func _validate_anatomical_movement(scene: Node, delta: float) -> void:
 		velocity = vertical
 	else:
 		velocity = Vector2.ZERO
+
+
+func _process(delta: float) -> void:
+	if not MultiplayerSession.is_session_active:
+		return
+	if MultiplayerSession.is_host:
+		return
+	if MultiplayerSession.is_global_paused():
+		return
+	if not MultiplayerSession.is_match_ready():
+		return
+	if MultiplayerSession.is_match_finished():
+		return
+
+	process_network_visuals(delta)
+
+
+func process_network_visuals(delta: float) -> void:
+	if dissolved:
+		return
+
+	if being_engulfed:
+		engulf_timer = minf(
+			engulf_timer + delta,
+			engulf_animation_duration
+		)
+		queue_redraw()
+		return
+
+	if dying:
+		if fragment_angles.is_empty():
+			for i in range(7):
+				fragment_angles.append(randf_range(0.0, TAU))
+				fragment_distances.append(randf_range(12.0, 30.0))
+
+		death_timer = minf(
+			death_timer + delta,
+			death_animation_duration
+		)
+		queue_redraw()
+		return
+
+	if is_attacking:
+		attack_animation_timer = minf(
+			attack_animation_timer + delta,
+			attack_animation_duration
+		)
+		queue_redraw()
+	elif attack_animation_timer > 0.0:
+		attack_animation_timer = 0.0
+		queue_redraw()

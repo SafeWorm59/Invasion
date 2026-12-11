@@ -37,6 +37,7 @@ const CRITICAL_ARENA_PROPERTIES: Array[String] = [
 	"replication_started",
 	"replication_remaining",
 	"warning_active",
+	"bursting",
 	"alert_active",
 	"restrained",
 	"player_assisting",
@@ -47,6 +48,19 @@ const CRITICAL_ARENA_PROPERTIES: Array[String] = [
 	"temporary_defense",
 	"dying",
 	"being_engulfed",
+	"is_attacking",
+	"attack_active",
+	"engulf_active",
+	"engulf_point",
+	"has_taken_damage",
+	"state",
+	"network_scan_active",
+	"network_scan_position",
+	"_effect_timer",
+	"_effect_target",
+	"eliminate_timer",
+	"_scan_phase",
+	"attack_direction",
 	"dissolved",
 	"infected_by_peer_id",
 	"visible",
@@ -294,9 +308,18 @@ func set_local_display_name(display_name: String) -> void:
 	GameManager.set_player_name(validated)
 	var peer_id := multiplayer.get_unique_id()
 	_display_names[peer_id] = validated
-	if is_session_active:
+	if can_send_session_rpc():
 		_set_display_name.rpc(validated)
 	roster_changed.emit()
+
+
+func can_send_session_rpc() -> bool:
+	if not is_session_active:
+		return false
+	var peer := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if peer == null:
+		return false
+	return peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
 
 
 func is_global_paused() -> bool:
@@ -370,7 +393,10 @@ func apply_authoritative_player_damage(peer_id: int, amount: int) -> void:
 				if arena.has_method("is_spawn_protected") and arena.is_spawn_protected():
 					return
 
-				var virus := _player_nodes.get(peer_id) as Node2D
+				var virus_safe_ref: Variant = _player_nodes.get(peer_id)
+				var virus: Node2D = null
+				if is_instance_valid(virus_safe_ref):
+					virus = virus_safe_ref as Node2D
 
 				if is_instance_valid(virus):
 					if virus.get("inside_cell") == true:
@@ -504,7 +530,10 @@ func get_nearest_virus_player(from_position: Vector2) -> Node2D:
 
 
 func get_player_for_peer(peer_id: int) -> Node2D:
-	return _player_nodes.get(peer_id) as Node2D
+	var candidate: Variant = _player_nodes.get(peer_id)
+	if not is_instance_valid(candidate):
+		return null
+	return candidate as Node2D
 
 
 func configure_arena_simulation() -> void:
@@ -513,7 +542,7 @@ func configure_arena_simulation() -> void:
 	for group in ["arena_network_entities", "immune_cells", "host_cells", "minions", "b_cells", "nkt_cells", "neutrophils", "macrophages"]:
 		for node in get_tree().get_nodes_in_group(group):
 			if is_instance_valid(node):
-				node.set_process(false)
+				node.set_process(node.has_method("process_network_visuals"))
 				node.set_physics_process(false)
 
 
@@ -626,7 +655,8 @@ func register_local_player(player: Node2D) -> void:
 	if registered_name.is_empty():
 		registered_name = GameManager.validate_player_name(GameManager.player_name)
 		_display_names[local_peer_id] = registered_name
-	_set_display_name.rpc(registered_name)
+	if can_send_session_rpc():
+		_set_display_name.rpc(registered_name)
 
 	var peer_ids := get_lobby_peer_ids()
 	if not peer_ids.has(local_peer_id):
@@ -704,7 +734,10 @@ func _process(delta: float) -> void:
 	var local_peer_id := multiplayer.get_unique_id()
 	if is_host:
 		for peer_id in _player_nodes.keys():
-			var network_player := _player_nodes.get(peer_id) as Node2D
+			var network_player_safe_ref: Variant = _player_nodes.get(peer_id)
+			var network_player: Node2D = null
+			if is_instance_valid(network_player_safe_ref):
+				network_player = network_player_safe_ref as Node2D
 			if is_instance_valid(network_player):
 				var position_sequence := int(
 					_player_position_sequences.get(peer_id, 0)
@@ -718,6 +751,9 @@ func _process(delta: float) -> void:
 						"scale": network_player.scale,
 						"alpha": network_player.modulate.a,
 						"transition_type": network_player.get("transition_type"),
+						"is_team_attacking": network_player.get("is_team_attacking"),
+						"team_attack_animation_timer": network_player.get("team_attack_animation_timer"),
+						"team_attack_direction": network_player.get("team_attack_direction"),
 						"visible": network_player.visible,
 					}
 				var player_packet_size := var_to_bytes([
@@ -1031,17 +1067,23 @@ func _reset_session_state() -> void:
 
 
 func _clear_session() -> void:
-	if is_instance_valid(_network_players_root):
-		_network_players_root.queue_free()
-
 	var peer := multiplayer.multiplayer_peer
 	is_session_active = false
 	is_host = false
-	get_tree().paused = false
+	_connection_timeout_remaining = 0.0
+
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+
 	if peer is ENetMultiplayerPeer:
 		(peer as ENetMultiplayerPeer).close()
-	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+
+	if is_instance_valid(_network_players_root):
+		_network_players_root.queue_free()
+
 	_reset_session_state()
+	get_tree().paused = false
+	get_tree().multiplayer_poll = true
+	print("[Multiplayer] Session cleared; ready for new connection.")
 
 
 func _get_current_peer_ids() -> Array[int]:
@@ -1170,6 +1212,21 @@ func _arena_entity_nodes() -> Array[Node2D]:
 				continue
 			seen[node.get_instance_id()] = true
 			entities.append(node as Node2D)
+
+	for sync_id in _arena_nodes_by_sync_id.keys():
+		var registered_node := _get_arena_node(int(sync_id))
+		if not is_instance_valid(registered_node):
+			continue
+		if registered_node.is_queued_for_deletion():
+			continue
+		if not scene.is_ancestor_of(registered_node):
+			continue
+		if seen.has(registered_node.get_instance_id()):
+			continue
+
+		seen[registered_node.get_instance_id()] = true
+		entities.append(registered_node)
+
 	return entities
 
 
@@ -1310,12 +1367,27 @@ func _snapshot_properties(node: Node2D, scene: Node) -> Dictionary:
 		"dissolved",
 		"death_timer",
 		"engulf_timer",
+		"state",
+		"network_scan_active",
+		"network_scan_position",
+		"_effect_timer",
+		"_effect_target",
+		"eliminate_timer",
+		"_scan_phase",
+		"attack_active",
+		"engulf_active",
+		"engulf_point",
+		"has_taken_damage",
+		"_death_timer",
 		"infected_by_peer_id",
 	]:
 		if _has_property(node, property_name):
 			properties[property_name] = node.get(property_name)
 	if _has_property(node, "capture_target"):
-		var capture_target := node.get("capture_target") as Node2D
+		var capture_target_safe_ref: Variant = node.get("capture_target")
+		var capture_target: Node2D = null
+		if is_instance_valid(capture_target_safe_ref):
+			capture_target = capture_target_safe_ref as Node2D
 		properties["capture_target_path"] = (
 			String(scene.get_path_to(capture_target))
 			if is_instance_valid(capture_target)
@@ -1335,7 +1407,10 @@ func _critical_state_for(
 		if supported_properties.has(property_name):
 			state[property_name] = node.get(property_name)
 	if supported_properties.has("capture_target"):
-		var capture_target := node.get("capture_target") as Node2D
+		var capture_target_safe_ref: Variant = node.get("capture_target")
+		var capture_target: Node2D = null
+		if is_instance_valid(capture_target_safe_ref):
+			capture_target = capture_target_safe_ref as Node2D
 		state["capture_target_path"] = (
 			String(scene.get_path_to(capture_target))
 			if is_instance_valid(capture_target)
@@ -1459,7 +1534,16 @@ func _send_arena_movement_update() -> void:
 		var node := _get_arena_node(int(sync_id))
 		if not is_instance_valid(node) or node.is_queued_for_deletion():
 			continue
-		if not node.is_in_group("immune_cells") and not node.is_in_group("minions"):
+		var moving_entity: bool = (
+			node.is_in_group("immune_cells")
+			or node.is_in_group("minions")
+			or node.is_in_group("network_minions")
+			or (
+				_has_property(node, "being_engulfed")
+				and node.get("being_engulfed") == true
+			)
+		)
+		if not moving_entity:
 			continue
 		sync_ids.append(int(sync_id))
 		positions.append(node.global_position)
@@ -1616,7 +1700,7 @@ func _broadcast_arena_entity_created(
 			if _has_property(node, "network_entity_id"):
 				node.set("network_entity_id", network_id)
 			scene.add_child(node)
-			node.set_process(false)
+			node.set_process(node.has_method("process_network_visuals"))
 			node.set_physics_process(false)
 	if not is_instance_valid(node):
 		push_error(
@@ -1718,7 +1802,17 @@ func _apply_arena_entity_properties(
 		node.remove_from_group("host_cells")
 		node.remove_from_group("uninfected_host_cells")
 	if bool(properties.get("defeated", false)):
-		node.remove_from_group("immune_cells")
+		for group_name in ["immune_cells", "b_cells", "nkt_cells", "neutrophils", "macrophages", "dendritic_cells"]:
+			if node.is_in_group(group_name):
+				node.remove_from_group(group_name)
+
+	if (
+		bool(properties.get("dying", false))
+		or bool(properties.get("being_engulfed", false))
+		or bool(properties.get("dissolved", false))
+	):
+		if node.is_in_group("minions"):
+			node.remove_from_group("minions")
 	if node.has_method("queue_redraw"):
 		node.queue_redraw()
 
@@ -2175,7 +2269,10 @@ func _get_current_minion_command_target(peer_id: int) -> Node2D:
 			or node.get("command_mode") != 1
 		):
 			continue
-		var target := node.get("capture_target") as Node2D
+		var target_safe_ref: Variant = node.get("capture_target")
+		var target: Node2D = null
+		if is_instance_valid(target_safe_ref):
+			target = target_safe_ref as Node2D
 		if (
 			is_instance_valid(target)
 			and target.get("defeated") != true
@@ -2338,7 +2435,7 @@ func _broadcast_arena_snapshot(
 				if _has_property(node, "network_entity_id"):
 					node.set("network_entity_id", int(properties.get("network_entity_id", 0)))
 				scene.add_child(node)
-				node.set_process(false)
+				node.set_process(node.has_method("process_network_visuals"))
 				node.set_physics_process(false)
 		if not is_instance_valid(node) or not node is Node2D:
 			node = _instantiate_arena_snapshot_entity(entry, scene)
@@ -2447,7 +2544,7 @@ func _instantiate_arena_snapshot_entity(
 	if not is_instance_valid(parent):
 		parent = scene
 	node.name = String(entry.get("name", node.name))
-	node.set_process(false)
+	node.set_process(node.has_method("process_network_visuals"))
 	node.set_physics_process(false)
 	parent.add_child(node)
 	return node
@@ -2699,12 +2796,16 @@ func _receive_cytokine_visual(origin: Vector2, count: int) -> void:
 	if not is_instance_valid(arena) or not arena.is_in_group("multiplayer_arena"):
 		return
 	var particle_script = load("res://scenes/cytokine_particle.gd")
-	var visual_count := mini(count, 12 if OS.has_feature("mobile") else 20)
+	var visual_count := network_cytokine_visual_count(count)
 	for i in range(visual_count):
 		var particle := particle_script.new() as Node2D
 		arena.add_child(particle)
 		var angle := TAU * float(i) / float(visual_count)
 		particle.call("setup_visual", origin, Vector2.RIGHT.rotated(angle))
+
+
+func network_cytokine_visual_count(count: int, mobile: bool = OS.has_feature("mobile")) -> int:
+	return clampi(count, 1, 12 if mobile else 20)
 
 
 func sync_alert_signal_visual(origin: Vector2, destination: Vector2) -> void:
@@ -2724,3 +2825,56 @@ func _receive_alert_signal_visual(origin: Vector2, destination: Vector2) -> void
 	var signal_node := signal_script.new() as Node2D
 	arena.add_child(signal_node)
 	signal_node.call("setup", origin, destination)
+
+
+func sync_antibody_visual(projectile: Area2D, origin: Vector2, direction: Vector2, shot_speed: float) -> void:
+	if not is_session_active or not is_host:
+		return
+	var projectile_id: int = projectile.get_instance_id()
+	projectile.set("network_projectile_id", projectile_id)
+	_receive_antibody_visual.rpc(projectile_id, origin, direction, shot_speed)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_antibody_visual(projectile_id: int, origin: Vector2, direction: Vector2, shot_speed: float) -> void:
+	if not is_session_active or is_host:
+		return
+
+	var arena := get_tree().current_scene
+	if not is_instance_valid(arena) or not arena.is_in_group("multiplayer_arena"):
+		return
+
+	var projectile_scene := load("res://scenes/antibody_projectile.tscn") as PackedScene
+	if projectile_scene == null:
+		return
+
+	var projectile := projectile_scene.instantiate() as Area2D
+	projectile.set("visual_only", true)
+	projectile.set("network_projectile_id", projectile_id)
+	projectile.monitoring = false
+	projectile.monitorable = false
+	projectile.collision_layer = 0
+	projectile.collision_mask = 0
+	arena.add_child(projectile)
+	projectile.call("setup_network_visual", origin, direction, shot_speed)
+
+
+func sync_antibody_removal(projectile_id: int) -> void:
+	if not is_session_active or not is_host:
+		return
+
+	_receive_antibody_removal.rpc(projectile_id)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_antibody_removal(projectile_id: int) -> void:
+	if not is_session_active or is_host:
+		return
+
+	for projectile in get_tree().get_nodes_in_group("antibody_projectiles"):
+		if not is_instance_valid(projectile):
+			continue
+
+		if int(projectile.get("network_projectile_id")) == projectile_id:
+			projectile.queue_free()
+			return

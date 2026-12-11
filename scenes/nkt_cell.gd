@@ -144,6 +144,9 @@ func _physics_process(delta: float) -> void:
 	):
 		return
 	_time += delta
+	network_scan_active = _target_is_valid()
+	if network_scan_active:
+		network_scan_position = target.global_position
 	_notify_cooldown = maxf(_notify_cooldown - delta, 0.0)
 	_effect_timer = maxf(_effect_timer - delta, 0.0)
 
@@ -633,13 +636,18 @@ func _draw_aura() -> void:
 
 
 func _draw_scanning() -> void:
-	if not _target_is_valid():
+	var remote_visual := MultiplayerSession.is_session_active and not MultiplayerSession.is_host
+
+	if remote_visual:
+		if not network_scan_active:
+			return
+	elif not _target_is_valid():
 		return
 
 	if state != State.INSPECTING and state != State.ELIMINATING:
 		return
 
-	var target_local := to_local(target.global_position)
+	var target_local := to_local(network_scan_position if remote_visual else target.global_position)
 	var line_color := Color(COLOR_SCAN.r, COLOR_SCAN.g, COLOR_SCAN.b, SCAN_LINE_ALPHA)
 	draw_line(Vector2.ZERO, target_local, line_color, 1.5, true)
 
@@ -691,3 +699,42 @@ func _draw_health_bar() -> void:
 
 	draw_rect(Rect2(pos, Vector2(width * ratio, height)), color)
 	draw_rect(Rect2(pos, Vector2(width, height)), Color("#f0dcff"), false, 1.0)
+
+
+func _process(delta: float) -> void:
+	if not MultiplayerSession.is_session_active:
+		return
+	if MultiplayerSession.is_host:
+		return
+	if MultiplayerSession.is_global_paused():
+		return
+	if not MultiplayerSession.is_match_ready():
+		return
+	if MultiplayerSession.is_match_finished():
+		return
+
+	process_network_visuals(delta)
+
+
+var network_scan_position: Vector2 = Vector2.ZERO
+var network_scan_active: bool = false
+
+func process_network_visuals(delta: float) -> void:
+	_time += delta
+	_effect_timer = maxf(_effect_timer - delta, 0.0)
+
+	if defeated:
+		death_timer = minf(death_timer + delta, 0.45)
+		queue_redraw()
+		return
+
+	if state == State.INSPECTING:
+		_scan_phase += delta * 5.0
+
+	if state == State.ELIMINATING:
+		eliminate_timer = minf(
+			eliminate_timer + delta,
+			elimination_windup + elimination_recover
+		)
+
+	_queue_render(delta)
