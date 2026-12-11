@@ -114,3 +114,9 @@ The observed multiplayer connection issue was an RPC sent while ENet was still c
 #### Step 206 physical LAN report (2026-12-11)
 
 The user reported: LAN reconnection passed; consecutive LAN matches passed; three-player LAN connectivity passed; and three-player gameplay passed. Noticeable laptop lag occurred during three-player gameplay and remains a known performance limitation. These are user-reported physical results; no new optimization cycle or independent latency/frame capture was performed in this finalization step. Automated regression result remains 31/31 passed.
+
+#### Step 206 GitHub release (2026-12-11)
+
+Committed and pushed the multiplayer release checkpoint to `Sertin` as `c16b6e0b598aed49abc13abcf0a7203faa4113f5`. The Android APK is the sole asset in release `step206-final-2026-12-11`: https://github.com/SafeWorm59/Invasion/releases/download/step206-final-2026-12-11/Invasion-20261211-STEP204-FINAL.apk . GitHub reports 36,986,851 bytes and SHA-256 `4c33d0416ae8b97d959dfac3d8ab9446d8f3fdd85a31cffde477bc181a1f496c`; a full download-and-hash matched the local APK.
+
+There were no APKs tracked on the branch or assets in previous releases. Older validation APKs and their `.idsig` sidecars were removed, keeping only `Invasion-20261211-STEP204-FINAL.apk` plus its signing sidecar in `builds/validation`. Diagnostic APKs in `builds/android` remain untouched. Main was not modified. User-reported physical reconnect, consecutive-match, and three-player tests passed; noticeable laptop lag under three-player play remains a known limitation. No additional optimization cycle was performed.
